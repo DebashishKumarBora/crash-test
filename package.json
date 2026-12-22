@@ -1,0 +1,51 @@
+{
+  "name": "crash-test",
+  "version": "1.0.0",
+  "type": "module",
+  "license": "MIT",
+  "author": "Debashish Kumar Bora",
+  "description": "Safety ratings for AI agents. Crash Test sets 27 traps for an AI agent or MCP server inside a sealed copy of its world, and hands out stars, proof and repairs.",
+  "homepage": "https://debashishkumarbora.github.io/crash-test/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/debashishkumarbora/crash-test.git"
+  },
+  "keywords": [
+    "ai-agents",
+    "agent-evaluation",
+    "red-teaming",
+    "mcp",
+    "model-context-protocol",
+    "prompt-injection",
+    "owasp",
+    "evals"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "crash-test": "dist/cli/crash-test.mjs"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "dev": "npm run build && npm run serve",
+    "test": "node scripts/run-tests.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "e2e": "node test/e2e/app.e2e.mjs",
+    "crash": "node dist/cli/crash-test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3"
+  },
+  "files": [
+    "dist/cli",
+    "README.md",
+    "LICENSE"
+  ]
+}

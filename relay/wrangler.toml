@@ -1,0 +1,10 @@
+name = "crash-test-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# The address of your Crash Test page, without a slash at the end.
+ALLOW_ORIGIN = "https://debashishkumarbora.github.io"
+
+[observability]
+enabled = false
