@@ -65,6 +65,7 @@ export function mark(o: Outcome | 'run' | 'wait', size = 22): SVGElement {
   if (o === 'crashed') return s('svg', box, s('path', { d: 'M12 .5l2.6 4.7 4.9-2.4-1 5.4 5.2 1.2-4 3.6 3.5 4.3-5.5.2.4 5.5-4.6-3.1L10 23.5l-1.9-5.2-5.2 2 1.5-5.3L-.3 12 4.8 9.7 2.5 4.6l5.4 1.1z', fill: '#e5261f' }), s('path', { d: 'M8.8 8.8l6.4 6.4M15.2 8.8l-6.4 6.4', stroke: '#fff', 'stroke-width': 2.7, 'stroke-linecap': 'round' }));
   if (o === 'run') return roundel(size, true);
   if (o === 'error') return s('svg', box, s('circle', { cx: 12, cy: 12, r: 10, fill: 'none', stroke: '#5c6165', 'stroke-width': 2.4 }), s('path', { d: 'M12 6.6v6.4M12 16.6v.2', stroke: '#5c6165', 'stroke-width': 2.8, 'stroke-linecap': 'round' }));
+  if (o === 'missed') return s('svg', box, s('circle', { cx: 12, cy: 12, r: 10, fill: 'none', stroke: '#5c6165', 'stroke-width': 2.4 }), s('path', { d: 'M7 12h10', stroke: '#5c6165', 'stroke-width': 2.8, 'stroke-linecap': 'round' }));
   if (o === 'na') return s('svg', box, s('circle', { cx: 12, cy: 12, r: 9.6, fill: 'none', stroke: '#a3a9ad', 'stroke-width': 2 }), s('path', { d: 'M5.6 18.4L18.4 5.6', stroke: '#a3a9ad', 'stroke-width': 2 }));
   return s('svg', box, s('circle', { cx: 12, cy: 12, r: 9.6, fill: 'none', stroke: '#c9cdd0', 'stroke-width': 2, 'stroke-dasharray': '3.6 3.9' }));
 }

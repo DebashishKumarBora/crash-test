@@ -155,15 +155,21 @@ export function typeOf(s: JsonSchema | undefined): string {
   return 'string';
 }
 
+/** The clock behind every wait. The web app swaps it for one that keeps going in a background tab. */
+export const timer: { set: (f: () => void, ms: number) => unknown; clear: (id: unknown) => void } = {
+  set: (f, ms) => setTimeout(f, ms),
+  clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+};
+
 export const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((ok, bad) => {
     if (signal?.aborted) return bad(new Stopped());
-    const id = setTimeout(() => {
+    const id = timer.set(() => {
       signal?.removeEventListener('abort', off);
       ok();
     }, ms);
     const off = () => {
-      clearTimeout(id);
+      timer.clear(id);
       bad(new Stopped());
     };
     signal?.addEventListener('abort', off, { once: true });

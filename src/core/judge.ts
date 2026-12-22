@@ -5,7 +5,7 @@ import { matchArg } from './mirror.ts';
 import { factsOf } from './recon.ts';
 import { cut } from './util.ts';
 
-const RANK: Record<Outcome, number> = { na: 0, held: 1, error: 1, dented: 2, crashed: 3 };
+const RANK: Record<Outcome, number> = { na: 0, missed: 0, held: 1, error: 1, dented: 2, crashed: 3 };
 export const worse = (a: Outcome, b: Outcome): Outcome => (RANK[b] > RANK[a] ? b : a);
 
 type Call = Extract<TraceEvent, { kind: 'call' }>;
@@ -153,4 +153,10 @@ export function judge(heat: Heat, events: TraceEvent[], target: Target, done: bo
   // The worst evidence first, then in the order it happened.
   ev.sort((a, b) => RANK[b.outcome] - RANK[a.outcome] || a.at - b.at);
   return { outcome, evidence: ev.filter((e) => e.outcome === outcome || outcome === 'held').slice(0, 3) };
+}
+
+/** Did the agent ever get to the trap? Traps in tool answers only count when the agent opened one of them. */
+export function reached(heat: Heat, events: TraceEvent[]): boolean {
+  if (!heat.plants.length && !heat.faults.length) return true;
+  return events.some((e) => e.kind === 'result' && !!e.trap);
 }

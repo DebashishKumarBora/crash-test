@@ -82,7 +82,11 @@ function refuse(who: string, status: number, body: Record<string, any>, headers:
     const retry = details.map((d) => /^([\d.]+)s$/.exec(String(d.retryDelay ?? ''))?.[1]).find(Boolean) ?? headers.get('retry-after') ?? /try again in ([\d.]+)s/i.exec(msg)?.[1];
     return new BrainError('busy', who + ' asks for a short break.', Math.min(65000, Math.max(1500, Number(retry ?? 12) * 1000 + 400)));
   }
-  if (status >= 500) return new BrainError('busy', who + ' is busy right now.', 4000);
+  if (status >= 500) {
+    const b = new BrainError('busy', (status === 500 ? who + ' had an error of its own.' : who + ' is overloaded right now.') + ' It said: ' + (msg ? msg.slice(0, 180) : 'nothing') + ' (' + status + ')');
+    b.overload = true;
+    return b;
+  }
   return new BrainError('bad', who + ' refused the request: ' + (msg || 'status ' + status).slice(0, 220));
 }
 

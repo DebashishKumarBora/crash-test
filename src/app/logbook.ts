@@ -13,6 +13,7 @@ export async function logPage(root: HTMLElement): Promise<void> {
     try {
       const r = JSON.parse(await f.text()) as Run;
       if (!r?.meta?.id || !Array.isArray(r.results) || !r.rating || !r.target?.cast || !r.inspection?.map) throw new Error();
+      if (typeof r.meta.version !== 'string') r.meta.version = '';
       await saveRun(r);
       go('report/' + r.meta.id);
     } catch {

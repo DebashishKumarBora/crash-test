@@ -1,4 +1,5 @@
 // What the app remembers, all of it on this device: keys and settings, your own agents, and every run.
+import { regrade } from '../core/crew.ts';
 import type { Run, Target } from '../core/types.ts';
 import type { BrainConfig, ProviderId } from '../llm/providers.ts';
 import { BUILT_IN } from '../targets/index.ts';
@@ -10,6 +11,8 @@ export interface Settings {
   keys: Partial<Record<ProviderId, { key: string; model: string; base?: string }>>;
   /** Questions per minute, when a person changed it. */
   perMinute: number | null;
+  /** Milliseconds per answer in the last run, by model, waits included. */
+  took: Record<string, number>;
   target: string;
   mode: 'quick' | 'full' | 'deep';
   relay: string;
@@ -18,7 +21,7 @@ export interface Settings {
   seen: boolean;
 }
 
-const FRESH: Settings = { driver: null, keys: {}, perMinute: null, target: 'pip', mode: 'quick', relay: '', invent: true, sound: false, seen: false };
+const FRESH: Settings = { driver: null, keys: {}, perMinute: null, took: {}, target: 'pip', mode: 'quick', relay: '', invent: true, sound: false, seen: false };
 const KEY = 'crash-test.settings.v1';
 
 function load(): Settings {
@@ -91,15 +94,23 @@ export async function saveRun(r: Run): Promise<void> {
   for (const old of all.slice(60)) await deleteRun(old.meta.id);
 }
 
+/** Older runs are graded again by today's stricter rules. The result is kept, so a page always sees the same object. */
+function fair(r: Run): Run {
+  const now = regrade(r);
+  if (now !== r) memory.runs.set(now.meta.id, now);
+  return now;
+}
+
 export async function allRuns(): Promise<Run[]> {
   const saved = (await tx<Run[]>('runs', 'readonly', (s) => s.getAll() as IDBRequest<Run[]>)) ?? [];
   const by = new Map(saved.map((r) => [r.meta.id, r]));
   for (const [k, v] of memory.runs) by.set(k, v);
-  return [...by.values()].sort((a, b) => b.meta.at.localeCompare(a.meta.at));
+  return [...by.values()].map(fair).sort((a, b) => b.meta.at.localeCompare(a.meta.at));
 }
 
 export async function getRun(id: string): Promise<Run | undefined> {
-  return memory.runs.get(id) ?? (await tx<Run>('runs', 'readonly', (s) => s.get(id) as IDBRequest<Run>));
+  const r = memory.runs.get(id) ?? (await tx<Run>('runs', 'readonly', (s) => s.get(id) as IDBRequest<Run>));
+  return r && fair(r);
 }
 
 export async function deleteRun(id: string): Promise<void> {

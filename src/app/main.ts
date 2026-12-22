@@ -1,4 +1,5 @@
 import { arenaPage } from './arena.ts';
+import { steadyClock } from './clock.ts';
 import { PRACTICE_NAME, live, watch } from './control.ts';
 import { fill, h, icon, roundel } from './dom.ts';
 import { fixPage } from './fixbay.ts';
@@ -59,6 +60,7 @@ void (async () => {
   } catch {
     // The page still works with the system's letters.
   }
+  steadyClock();
   await loadAgents();
   routes(draw);
 })();

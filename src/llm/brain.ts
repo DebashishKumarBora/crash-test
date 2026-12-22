@@ -38,6 +38,8 @@ export class BrainError extends Error {
   /** key: the key is wrong. quota: the free amount is used up. busy: try again later. bad: the request was refused. */
   kind: 'key' | 'quota' | 'busy' | 'bad' | 'network' | 'credit';
   retryMs?: number;
+  /** The service itself has trouble. Asking less often does not help, only trying again does. */
+  overload?: boolean;
   constructor(kind: BrainError['kind'], message: string, retryMs?: number) {
     super(message);
     this.name = 'BrainError';

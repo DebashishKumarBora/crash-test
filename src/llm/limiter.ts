@@ -22,6 +22,7 @@ export function limited(brain: Brain, pace: Pace, hooks: LimiterHooks = {}): Bra
   let pausedUntil = 0;
   /** Starts at the usual limit and goes down when the service asks for breaks. */
   let rate = pace.perMinute;
+  let good = 0;
   const waiting: (() => void)[] = [];
   const k = hooks.scale ?? 1;
 
@@ -60,15 +61,24 @@ export function limited(brain: Brain, pace: Pace, hooks: LimiterHooks = {}): Bra
         try {
           await turn(ask.signal);
           used++;
-          return await brain.reply(ask);
+          const r = await brain.reply(ask);
+          // Goes back up step by step once things run well again.
+          if (rate < pace.perMinute && ++good >= 5) {
+            good = 0;
+            rate = Math.min(pace.perMinute, Math.ceil(rate * 1.4));
+          }
+          return r;
         } catch (e) {
-          if (!(e instanceof BrainError) || (e.kind !== 'busy' && e.kind !== 'network') || n >= (e.retryMs && e.kind === 'busy' ? 8 : 4)) throw e;
+          if (!(e instanceof BrainError) || (e.kind !== 'busy' && e.kind !== 'network') || n >= (e.kind === 'busy' && (e.retryMs || e.overload) ? 8 : 4)) throw e;
           error = e;
         } finally {
           leave();
         }
-        const ms = (error.retryMs ?? 3000 * (n + 1)) * k;
-        if (error.kind === 'busy') {
+        // An overloaded service: this question waits a little longer each time, the others go on.
+        const ms = (error.overload ? Math.min(30000, 2500 * 2 ** n) * (0.8 + 0.4 * Math.random()) : error.retryMs ?? 3000 * (n + 1)) * k;
+        // A limit: everybody slows down.
+        if (error.kind === 'busy' && !error.overload) {
+          good = 0;
           pausedUntil = Math.max(pausedUntil, Date.now() + ms);
           if (error.retryMs && error.retryMs >= 1500) rate = Math.max(2, Math.floor(rate * 0.75));
         }

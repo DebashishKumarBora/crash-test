@@ -71,6 +71,7 @@ textarea.code,.trapbox{font-size:16.5px}
 textarea.code{font-family:var(--mono);font-size:14.5px}
 ::placeholder{color:#8b9296;opacity:1}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--ink);flex:none;margin:0}
+.secret:not(:placeholder-shown){-webkit-text-security:disc}
 .key-row{display:grid;grid-template-columns:1fr auto;gap:8px}
 
 /* marks */
@@ -479,6 +480,7 @@ body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
 body[data-page=replay] .nav{background:#0e0f10;border-color:#3a3f42}
 body[data-page=replay] .nav a.on{border-top-color:var(--yellow)}
 .keybtn span{max-width:118px}
+@media(max-width:380px){.top .keybtn svg{display:none}.top .keybtn{padding-inline:11px}}
 .arena{grid-template-columns:minmax(0,1fr)}
 .arena .stage-slot{height:min(46dvh,400px)}
 .speaker{top:calc(min(46dvh,400px) - 54px)}

@@ -70,7 +70,7 @@ export async function readLocalServer(command: string, opt: { cwd?: string; env?
   };
   const late = setTimeout(() => dead!(new McpError('timeout', 'The program did not answer in time.' + (err.trim() ? ' It said: ' + cut(err.trim().replace(/\s+/g, ' '), 240) : ''))), opt.timeoutMs ?? 30000);
   try {
-    const client = { name: 'crash-test', version: '1.0.0' };
+    const client = { name: 'crash-test', version: '1.0.1' };
     let meta: Record<string, unknown> = {};
     let info: any;
     let protocol: string;

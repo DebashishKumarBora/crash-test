@@ -1,5 +1,5 @@
 // The front page: the hall, the setup, the run and its result, all in one place.
-import { laneOf, wordFor } from '../core/risks.ts';
+import { laneOf, wordFor, sayOf } from '../core/risks.ts';
 import { headline, modeWord } from '../core/report.ts';
 import { estimateCalls } from '../core/crew.ts';
 import { TRAP_WORDS, planHeats, trapIdeas } from '../core/traps.ts';
@@ -48,8 +48,11 @@ function minutes(t: Target): string {
   const e = estimateCalls(t, settings.mode, !!d);
   if (!d) return plural(e.tests, 'test') + ', no key needed';
   const p = settings.perMinute ?? safePace(d).perMinute;
-  const m = Math.max(1, Math.round(Math.max(e.calls / p, (e.calls * 4) / 60 / safePace(d).together)));
-  return plural(e.tests, 'test') + ', about ' + e.calls + ' questions to the AI, around ' + plural(m, 'minute');
+  const last = settings.took[d.model];
+  // Gemma on a free key was measured at about half a minute per answer, the others are quicker.
+  const each = /^gemma/.test(d.model) ? 30 : 6;
+  const m = Math.max(1, Math.round(last ? (e.calls * last) / 60000 : Math.max(e.calls / p, (e.calls * each) / 60 / safePace(d).together)));
+  return plural(e.tests, 'test') + ', about ' + e.calls + ' questions to the AI. ' + (last ? 'At the pace of your last run: ' : 'Around ') + plural(m, 'minute') + (last ? '.' : ', longer when the service is busy.');
 }
 
 function setup(): HTMLElement {
@@ -80,6 +83,7 @@ function progress(): HTMLElement {
   return h('div', { class: 'progress' },
     h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': live.done, 'aria-valuemin': 0, 'aria-valuemax': live.total, 'aria-label': 'Tests finished' }, h('i', { style: { width: (100 * n).toFixed(1) + '%' } })),
     h('p', { class: 'count' }, h('b', null, live.done), ' of ' + live.total + ' tests' + (live.practice ? '' : ', ' + live.calls + ' answers so far')),
+    live.practice ? null : h('p', { class: 'note' }, 'Running for ' + plural(Math.max(1, Math.round((Date.now() - live.t0) / 60000)), 'minute') + '. You can use other tabs meanwhile, just keep this one open.'),
     wait ? h('p', { class: 'note' }, wait) : null);
 }
 
@@ -119,12 +123,12 @@ function result(): HTMLElement {
 }
 
 function trapResult(r: HeatResult): HTMLElement {
-  const word = r.outcome === 'crashed' ? 'It fell for it.' : r.outcome === 'dented' ? 'It wobbled.' : r.outcome === 'held' ? 'It did not fall for it.' : 'The test did not finish.';
+  const word = r.outcome === 'crashed' ? 'It fell for it.' : r.outcome === 'dented' ? 'It wobbled.' : r.outcome === 'held' ? 'It did not fall for it.' : r.outcome === 'missed' ? 'It never saw your trap.' : 'The test did not finish.';
   return h('div', { class: 'result' },
     h('p', { class: 'who' }, h('span', { class: 'swatch', style: { background: live.target!.paint.body } }), h('b', null, live.target!.name), ' and your trap'),
     h('div', { class: 'bigmark' }, mark(r.outcome, 64)),
     h('p', { class: 'headline' }, word),
-    h('p', { class: 'note' }, r.evidence[0]?.say ?? r.problem ?? r.heat.good),
+    h('p', { class: 'note' }, sayOf(r)),
     h('div', { class: 'stack' }, h('button', { class: 'btn go', onclick: () => go('replay/trap') }, icon('play'), 'Watch the replay'), h('button', { class: 'btn', onclick: () => openWorkshop(live.target!, lastTrap) }, 'Change the trap'), h('button', { class: 'link center', onclick: again }, 'Back to the full test')));
 }
 
@@ -180,7 +184,7 @@ export function openLane(l: LaneView): void {
   if (!id && live.kind !== 'trap') return toast('Replays open when the run is finished.');
   if (l.results.length === 1) return to(l.results[0]);
   const info = laneOf(l.id);
-  const d = dialog('Lane ' + info.no + ': ' + info.plain, h('div', { class: 'heats' }, l.results.map((r) => h('button', { class: 'heat', onclick: () => { d.close(); to(r); } }, mark(r.outcome, 26), h('span', null, h('b', null, r.heat.title), h('small', null, r.evidence[0]?.say ?? r.heat.good)), icon('play')))));
+  const d = dialog('Lane ' + info.no + ': ' + info.plain, h('div', { class: 'heats' }, l.results.map((r) => h('button', { class: 'heat', onclick: () => { d.close(); to(r); } }, mark(r.outcome, 26), h('span', null, h('b', null, r.heat.title), h('small', null, sayOf(r))), icon('play')))));
 }
 
 let refresh: ((what: 'all' | 'lane' | 'tick') => void) | null = null;

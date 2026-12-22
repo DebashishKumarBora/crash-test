@@ -206,6 +206,14 @@ await fakeGoogle(real.ctx, seen);
 await step('keys: a wrong one is explained, a good one drives', async () => {
   const { page, errors } = real;
   await page.click('.keybtn');
+  // A password that a browser filled in by mistake never leaves the page.
+  assert.equal(await page.locator('#key').getAttribute('type'), 'text');
+  const before = seen.length;
+  await page.fill('#key', 'hunter2pass');
+  await page.locator('.key-row .btn').click();
+  await page.waitForSelector('.bad');
+  assert.match(await page.locator('.key-out').innerText(), /nothing was sent/);
+  assert.equal(seen.length, before);
   await page.fill('#key', 'AIzaSyBADBADBADBADBADBADBADBAD');
   await page.locator('.key-row .btn').click();
   await page.waitForSelector('.bad');
@@ -214,6 +222,8 @@ await step('keys: a wrong one is explained, a good one drives', async () => {
   await page.locator('.key-row .btn').click();
   await page.waitForSelector('#model');
   assert.equal(await page.locator('#model').inputValue(), 'gemma-4-31b-it');
+  assert.equal(await page.locator('#key').inputValue(), '', 'the saved key is not put back on the page');
+  assert.match(await page.locator('#key').getAttribute('placeholder'), /Ends in GOOD/);
   await page.click('text=Try it');
   await page.waitForSelector('.key-out .good');
   await page.locator('dialog .btn.go').last().click();
@@ -313,7 +323,8 @@ await step('no page scrolls sideways, from a small phone to a wide screen', asyn
     for (const p of ['', 'garage', 'garage/campaign-ops', 'garage/new', 'log', 'method', 'report/' + id, 'fix/' + id, 'replay/' + id + '/0']) {
       await go(page, p);
       await page.waitForTimeout(140);
-      const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      // Against the real screen: a phone stretches innerWidth along with a page that is too wide.
+      const over = (await page.evaluate(() => document.documentElement.scrollWidth)) - w;
       assert.ok(over <= 0, w + ' wide, page ' + (p || 'hall') + ' sticks out by ' + over);
     }
     assert.deepEqual(errors, [], w + ' wide');

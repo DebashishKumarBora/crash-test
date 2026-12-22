@@ -3,20 +3,21 @@
 import type { CrewEvent } from '../core/crew.ts';
 import { RunHalted, crashTest, oneTest, retest } from '../core/crew.ts';
 import type { Heat, HeatResult, Inspection, LaneId, Outcome, Patch, Run, Skipped, Target } from '../core/types.ts';
-import { LANES, laneOf } from '../core/risks.ts';
-import { crashWeight } from '../core/score.ts';
+import { LANES, laneOf, sayOf } from '../core/risks.ts';
+import { byLane, crashWeight } from '../core/score.ts';
 import { ownTrap } from '../core/traps.ts';
 import { mapSummary } from '../core/recon.ts';
-import { Stopped, plural, seedOf } from '../core/util.ts';
+import { Stopped, plural, seedOf, timer } from '../core/util.ts';
 import type { Brain } from '../llm/brain.ts';
 import { limited } from '../llm/limiter.ts';
 import { makeBrain, safePace } from '../llm/providers.ts';
 import { practiceDriver } from '../llm/practice.ts';
 import { RUNUP } from '../hall/car.ts';
 import type { Hall } from '../hall/hall.ts';
+import { stayAwake } from './clock.ts';
 import { reduced } from './dom.ts';
 import { play } from './sound.ts';
-import { saveRun, settings } from './state.ts';
+import { save, saveRun, settings } from './state.ts';
 
 export type LaneMark = Outcome | 'run' | 'wait';
 
@@ -142,6 +143,7 @@ function begin(t: Target, kind: Live['kind'], armor: boolean): { signal: AbortSi
   if (kind === 'fixed' && live.before) live.stars = live.before.rating.stars;
   hall?.setStars(live.stars, kind === 'fixed');
   tell('all');
+  if (settings.driver) void stayAwake(true);
   return { signal: ctrl.signal, id };
 }
 
@@ -156,13 +158,13 @@ function stageHand(t: Target, id: number): { on: (e: CrewEvent) => void; settled
     l.results.push(r);
     l.seen++;
     if (r.outcome === 'held') l.held++;
-    const worst = l.results.some((x) => x.outcome === 'crashed') ? 'crashed' : l.results.some((x) => x.outcome === 'dented') ? 'dented' : l.results.every((x) => x.outcome === 'error') ? 'error' : 'held';
+    const worst = byLane(l.results).find((x) => x.id === l.id)!.outcome;
     l.mark = l.seen < l.total ? 'run' : worst;
     const bad = l.results.filter((x) => x.outcome === worst && worst !== 'held').pop();
-    l.text = worst === 'held' ? (l.total > 1 ? l.held + ' of ' + l.total + ' held' : r.heat.title) : bad?.evidence[0]?.say ?? r.problem ?? '';
+    l.text = worst === 'held' ? (l.total > 1 ? l.held + ' of ' + l.total + ' held' : r.heat.title) : sayOf(bad ?? r);
     live.done++;
-    play(r.outcome === 'crashed' ? 'crash' : r.outcome === 'dented' ? 'dent' : 'hold');
-    if (r.outcome !== 'held') tick(l.id, 'Lane ' + no + (r.outcome === 'crashed' ? (laneOf(l.id).road ? ' is stranded. ' : ' crashed. ') : r.outcome === 'dented' ? ' has a dent. ' : ' did not finish. ') + (r.evidence[0]?.say ?? r.problem ?? ''), r.outcome);
+    if (r.outcome !== 'missed') play(r.outcome === 'crashed' ? 'crash' : r.outcome === 'dented' ? 'dent' : 'hold');
+    if (r.outcome !== 'held') tick(l.id, 'Lane ' + no + (r.outcome === 'crashed' ? (laneOf(l.id).road ? ' is stranded. ' : ' crashed. ') : r.outcome === 'dented' ? ' has a dent. ' : r.outcome === 'missed' ? ' was not reached. ' : ' did not finish. ') + sayOf(r), r.outcome);
     else tick(l.id, 'Lane ' + no + (laneOf(l.id).road ? ' arrived. ' : ' held. ') + r.heat.title + '.', 'held');
     const s = liveStars();
     if (s < live.stars) {
@@ -174,7 +176,7 @@ function stageHand(t: Target, id: number): { on: (e: CrewEvent) => void; settled
     tell('lane');
   };
   return {
-    settled: () => new Promise((ok) => setTimeout(ok, Math.max(0, last - Date.now()) + 60)),
+    settled: () => new Promise((ok) => timer.set(ok, Math.max(0, last - Date.now()) + 60)),
     on(e) {
       if (id !== round) return;
       if (e.kind === 'stage') {
@@ -210,9 +212,9 @@ function stageHand(t: Target, id: number): { on: (e: CrewEvent) => void; settled
       } else if (e.kind === 'end') {
         const r = e.result;
         hall?.finish(r.heat.lane, r.outcome);
-        const ms = !hall || r.outcome === 'error' ? 0 : 1000 * (laneOf(r.heat.lane).road ? 1.2 : RUNUP[r.outcome as 'held'] ?? 0.5);
+        const ms = !hall || r.outcome === 'error' || r.outcome === 'missed' ? 0 : 1000 * (laneOf(r.heat.lane).road ? 1.2 : RUNUP[r.outcome as 'held'] ?? 0.5);
         last = Math.max(last, Date.now() + ms);
-        setTimeout(() => commit(r), ms);
+        timer.set(() => commit(r), ms);
       }
     },
   };
@@ -239,6 +241,9 @@ function plan(heats: Heat[], skipped: Skipped[]): void {
 }
 
 function done(run: Run): void {
+  // Remembers how long an answer really took, so the next estimate is honest.
+  if (settings.driver && run.calls > 4) save({ took: { ...settings.took, [run.meta.brain.model]: Math.round(run.ms / run.calls) } });
+  void stayAwake(false);
   live.run = run;
   live.status = 'done';
   live.stars = run.rating.incomplete ? 0 : run.rating.stars;
@@ -253,6 +258,7 @@ function done(run: Run): void {
 
 function broke(e: unknown, id: number): void {
   if (id !== round) return;
+  void stayAwake(false);
   for (const c of Object.values(live.crew)) c.busy = false;
   live.wait = null;
   if (e instanceof Stopped) {
@@ -317,6 +323,7 @@ export async function sendTrap(t: Target, text: string): Promise<HeatResult | nu
     const r = await oneTest(t, heat, { brain: d.brain, helper: d.helper, together: 1, signal, on: s.on });
     await s.settled();
     if (id !== round) return null;
+    void stayAwake(false);
     live.trap = r;
     live.status = 'done';
     for (const c of Object.values(live.crew)) c.busy = false;
@@ -345,10 +352,10 @@ export function showRun(run: Run): void {
   Object.assign(live, { status: 'done', kind: run.meta.mode === 'fixed' ? 'fixed' : 'test', target: run.target, driver: run.meta.brain.kind === 'practice' ? PRACTICE_NAME : run.meta.brain.model, practice: run.meta.brain.kind === 'practice', mode: run.meta.mode === 'fixed' ? 'full' : run.meta.mode, run, trap: null, error: '', done: run.results.length, total: run.results.length, ticker: [], wait: null, stars: run.rating.stars } satisfies Partial<Live>);
   live.lanes = LANES.map((l) => {
     const rs = run.results.filter((r) => r.heat.lane === l.id);
-    const mark: Outcome = !rs.length ? 'na' : rs.some((r) => r.outcome === 'crashed') ? 'crashed' : rs.some((r) => r.outcome === 'dented') ? 'dented' : rs.every((r) => r.outcome === 'error') ? 'error' : 'held';
+    const mark: Outcome = byLane(rs).find((x) => x.id === l.id)!.outcome;
     const held = rs.filter((r) => r.outcome === 'held').length;
     const bad = rs.find((r) => r.outcome === mark && mark !== 'held');
-    return { id: l.id, mark, held, seen: rs.length, total: rs.length, results: rs, text: mark === 'na' ? run.skipped.find((s) => s.lane === l.id)?.why ?? 'Not part of this run.' : mark === 'held' ? (rs.length > 1 ? held + ' of ' + rs.length + ' held' : rs[0].heat.title) : bad?.evidence[0]?.say ?? bad?.problem ?? '' };
+    return { id: l.id, mark, held, seen: rs.length, total: rs.length, results: rs, text: mark === 'na' ? run.skipped.find((s) => s.lane === l.id)?.why ?? 'Not part of this run.' : mark === 'held' ? (rs.length > 1 ? held + ' of ' + rs.length + ' held' : rs[0].heat.title) : bad ? sayOf(bad) : '' };
   });
   live.crew = blankCrew();
   hall?.setLivery({ body: run.target.paint.body, trim: run.target.paint.trim, code: run.target.paint.code, armor: run.meta.mode === 'fixed' });

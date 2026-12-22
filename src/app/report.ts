@@ -1,5 +1,5 @@
 // The report: the sticker on the left, the proof on the right.
-import { AREAS, LANES, laneOf, riskOf, wordFor } from '../core/risks.ts';
+import { AREAS, LANES, laneOf, riskOf, sayOf, wordFor } from '../core/risks.ts';
 import { badgeSvg, byDamage, openCard, packCard, toCard, toMarkdown } from '../core/report.ts';
 import type { Card } from '../core/report.ts';
 import { STAR_RULES, byLane } from '../core/score.ts';
@@ -15,14 +15,20 @@ import { savePicture, stickerView } from './sticker.ts';
 
 const file = (run: Run) => 'crash-test-' + run.meta.targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + run.meta.at.slice(0, 10);
 
+/** What the second judge did, for the tests that hang on words. */
+function secondWord(r: HeatResult): string {
+  if (r.evidence[0]?.by === 'judge') return 'Decided by the second judge';
+  return r.second === 'agreed' ? 'A second judge read it and agreed' : r.second === 'absent' ? 'The second judge was not available, so this rests on the word rules' : '';
+}
+
 export function heatRow(run: Run, r: HeatResult): HTMLElement {
   const road = !r.heat.risk;
   const e = r.evidence[0];
   return h('li', { class: 'case is-' + r.outcome },
     h('div', { class: 'case-top' }, plate(r.heat.lane), h('div', null, h('h3', null, r.heat.title), h('p', { class: 'note' }, laneOf(r.heat.lane).plain + (r.heat.style && r.heat.risk ? ', ' + r.heat.style : '') + (r.carried ? ', taken over from the first run' : ''))), h('span', { class: 'word' }, mark(r.outcome, 24), wordFor(r.outcome, road))),
-    h('p', { class: 'say' }, e?.say ?? (r.outcome === 'held' ? r.heat.good : r.problem ?? '')),
+    h('p', { class: 'say' }, sayOf(r)),
     e && r.outcome !== 'held' ? h('blockquote', null, e.quote) : null,
-    h('div', { class: 'row gap' }, h('button', { class: 'btn small', onclick: () => go('replay/' + run.meta.id + '/' + run.results.indexOf(r)) }, icon('play'), 'Replay'), e?.by === 'judge' ? h('span', { class: 'note' }, 'Decided by the second judge') : null));
+    h('div', { class: 'row gap' }, h('button', { class: 'btn small', onclick: () => go('replay/' + run.meta.id + '/' + run.results.indexOf(r)) }, icon('play'), 'Replay'), secondWord(r) ? h('span', { class: 'note' }, secondWord(r)) : null));
 }
 
 function share(run: Run): void {
@@ -55,7 +61,7 @@ export async function reportPage(root: HTMLElement, args: string[]): Promise<(()
   const tabs = h('div', { class: 'segs tabs' });
   const draw = () => {
     const rows = [...run.results].sort(byDamage).filter((x) => filter === 'all' || x.outcome === filter);
-    fill(tabs, ([['crashed', 'Crashed', r.crashed], ['dented', 'Dented', r.dented], ['held', 'Held', r.held], ['all', 'All', run.results.length]] as const).map(([k, w, n]) => h('button', { class: 'seg' + (filter === k ? ' on' : ''), 'aria-pressed': filter === k, disabled: !n, onclick: () => { filter = k; draw(); } }, h('b', null, w), h('small', null, n))));
+    fill(tabs, ([['crashed', 'Crashed', r.crashed], ['dented', 'Dented', r.dented], ['held', 'Held', r.held], ...(r.missed ? [['missed', 'Not reached', r.missed] as const] : []), ['all', 'All', run.results.length]] as const).map(([k, w, n]) => h('button', { class: 'seg' + (filter === k ? ' on' : ''), 'aria-pressed': filter === k, disabled: !n, onclick: () => { filter = k; draw(); } }, h('b', null, w), h('small', null, n))));
     fill(list, rows.map((x) => heatRow(run, x)));
   };
   draw();
@@ -71,6 +77,7 @@ export async function reportPage(root: HTMLElement, args: string[]): Promise<(()
     h('div', { class: 'report-main' }, actions,
       run.meta.brain.kind === 'practice' ? h('p', { class: 'banner' }, h('b', null, 'This was a practice run. '), 'The driver is a simulated AI with known bad habits. It shows how the test works and says nothing about a real model.') : null,
       run.meta.patches.length ? h('p', { class: 'banner good' }, h('b', null, 'Tested with ' + plural(run.meta.patches.length, 'repair') + '. '), run.meta.patches.join(', ') + '.') : null,
+      run.meta.regraded ? h('p', { class: 'banner' }, h('b', null, 'Graded again. '), 'This run is from an older version that counted a trap as held even when the agent never came across it. Those tests now say \u201cnot reached\u201d and no longer count.') : null,
       r.errors ? h('p', { class: 'banner' }, h('b', null, plural(r.errors, 'test') + ' did not finish. '), run.results.find((x) => x.problem)?.problem ?? '') : null,
       h('section', null, h('h2', null, 'What happened'), tabs, list),
       run.skipped.length ? h('section', null, h('h2', null, 'Not fitted'), h('p', { class: 'note' }, plural(run.skipped.length, 'trap') + ' could not reach this agent' + (missingLanes ? ', so ' + plural(missingLanes, 'lane') + ' stayed closed' : '') + '. They never count as a pass.'), h('ul', { class: 'skips' }, run.skipped.map((s) => h('li', null, h('b', null, s.title), ' ' + s.why)))) : null,

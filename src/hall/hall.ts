@@ -713,7 +713,7 @@ export class Hall {
       l.from = Math.min(l.x, l.road ? 0 : 1.6);
       l.outcome = outcome;
       l.shards = l.road ? [] : shardsFor(l.seed, this.livery.body);
-      if (outcome === 'error' || outcome === 'na') {
+      if (outcome === 'error' || outcome === 'na' || outcome === 'missed') {
         l.phase = 'idle';
         l.light = 'off';
       }
@@ -735,7 +735,7 @@ export class Hall {
     l.rig.root.visible = this.mode === 'hall' ? l.open : l.i === 0;
     l.seed = seed;
     l.rig.seed = seed;
-    if (outcome === 'na' || outcome === 'error') {
+    if (outcome === 'na' || outcome === 'error' || outcome === 'missed') {
       l.phase = 'idle';
       l.x = START;
       l.light = outcome === 'na' ? 'closed' : 'off';

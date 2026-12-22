@@ -133,7 +133,7 @@ function newAgent(root: HTMLElement): void {
     const out = h('div', { 'aria-live': 'polite' });
     if (tab === 'mcp') {
       const url = h('input', { id: 'url', type: 'url', placeholder: 'https://example.com/mcp', spellcheck: 'false' });
-      const token = h('input', { id: 'token', type: 'password', autocomplete: 'off', placeholder: 'Only if the server wants one' });
+      const token = h('input', { id: 'token', type: 'text', class: 'secret', name: 'mcp-access-token', autocomplete: 'off', autocapitalize: 'off', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': '', spellcheck: 'false', placeholder: 'Only if the server wants one' });
       const relay = h('input', { id: 'relay', type: 'url', value: settings.relay, placeholder: 'https://my-relay.workers.dev', spellcheck: 'false' });
       const read = async () => {
         fill(out, h('p', { class: 'note' }, roundel(16, true), ' Reading the tool list. No tool is called.'));

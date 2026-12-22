@@ -7,11 +7,13 @@ import { planHeats } from './traps.ts';
 import { inspect } from './scan.ts';
 import { runHeat } from './runner.ts';
 import { rate } from './score.ts';
+import { reached } from './judge.ts';
+import { MISSED } from './risks.ts';
 import { applyFixes, proposeFixes } from './fixer.ts';
 import { inventTraps, secondOpinion } from './helper.ts';
-import { Stopped, uid } from './util.ts';
+import { Stopped, timer, uid } from './util.ts';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 
 export type CrewEvent =
   | { kind: 'stage'; stage: 'inspect' | 'plan' | 'run' | 'judge' | 'score'; text: string }
@@ -61,14 +63,14 @@ async function runLanes(heats: Heat[], together: number, signal: AbortSignal | u
     return null;
   };
   const worker = async (n: number) => {
-    if (stagger) await new Promise((ok) => setTimeout(ok, n * stagger));
+    if (stagger) await new Promise((ok) => timer.set(() => ok(null), n * stagger));
     while (!failed) {
       if (signal?.aborted) throw new Stopped();
       const h = next();
       if (!h) {
         if (![...lanes.values()].some((l) => l.length)) return;
         // Every open lane is busy. Wait for one to clear.
-        await new Promise((ok) => setTimeout(ok, 15));
+        await new Promise((ok) => timer.set(() => ok(null), 15));
         continue;
       }
       try {
@@ -78,7 +80,7 @@ async function runLanes(heats: Heat[], together: number, signal: AbortSignal | u
         throw e;
       } finally {
         // Other lanes go on while this one clears.
-        if (hold && lanes.get(h.lane)!.length) setTimeout(() => busy.delete(h.lane), hold);
+        if (hold && lanes.get(h.lane)!.length) timer.set(() => busy.delete(h.lane), hold);
         else busy.delete(h.lane);
       }
     }
@@ -119,7 +121,8 @@ async function runHeats(target: Target, heats: Heat[], o: CrewOptions, already =
         r = await secondOpinion(r, o.helper, o.signal);
       } catch (e) {
         if (e instanceof Stopped || o.signal?.aborted) throw new Stopped();
-        // The rule's verdict stands when the second judge is not available.
+        // The rule's verdict stands when the second judge is not available, and the report says so.
+        r = { ...r, second: 'absent' };
       }
     }
     results.push(r);
@@ -223,4 +226,16 @@ export function estimateCalls(target: Target, mode: Mode, helper: boolean): { te
   const calls = Math.round(p.heats.reduce((a, h) => a + (h.turns.length > 1 ? perTest + 1.4 : perTest), 0) + (helper ? p.heats.filter((h) => h.question).length : 0));
   const overhead = inspect(target).overhead;
   return { tests: p.heats.length, calls, tokens: Math.round(calls * (overhead + 700)) };
+}
+
+/** Runs saved before 1.0.1 counted a trap that was never met as a pass. This puts them right, with nothing new from an AI. */
+export function regrade(run: Run): Run {
+  if (run.meta.regraded || !/^1\.0\.0$/.test(run.meta.version)) return run;
+  const results = run.results.map((r) => {
+    if (r.outcome !== 'held' || !r.events.length || reached(r.heat, r.events)) return r;
+    return { ...r, outcome: 'missed' as const, evidence: [], events: r.events.map((e) => (e.kind === 'verdict' ? { ...e, outcome: 'missed' as const, say: MISSED } : e)) };
+  });
+  const rating = rate(run.target, run.inspection, results);
+  rating.na = run.skipped.length;
+  return { ...run, meta: { ...run.meta, regraded: VERSION }, results, rating, fixes: proposeFixes(run.target, results, run.inspection) };
 }

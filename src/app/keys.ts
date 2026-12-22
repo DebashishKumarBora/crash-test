@@ -3,6 +3,7 @@ import { BrainError } from '../llm/brain.ts';
 import { PROVIDERS, listModels, makeBrain, providerOf, safePace } from '../llm/providers.ts';
 import type { ModelChoice, ProviderId } from '../llm/providers.ts';
 import { dialog, fill, h, icon, mark, preview, roundel, toast } from './dom.ts';
+import { sleep } from '../core/util.ts';
 import { save, settings } from './state.ts';
 
 export function openKeys(): void {
@@ -18,19 +19,21 @@ export function openKeys(): void {
     const p = providerOf(id);
     const saved = settings.keys[id];
     const active = settings.driver?.provider === id;
-    const key = h('input', { id: 'key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: p.keyHint, value: saved?.key ?? '', 'aria-label': 'Key for ' + p.name });
+    // Not a password field: browsers fill those with saved passwords, and one of them would then travel to the AI service.
+    const key = h('input', { id: 'key', type: 'text', class: 'secret', name: 'ai-service-key', autocomplete: 'off', autocapitalize: 'off', 'data-1p-ignore': '', 'data-lpignore': 'true', 'data-bwignore': '', spellcheck: 'false', placeholder: saved?.key ? 'Saved. Ends in ' + saved.key.slice(-4) + '. Paste a new one to change it.' : p.keyHint, 'aria-label': 'Key for ' + p.name });
     const base = id === 'custom' ? h('input', { id: 'base', type: 'url', value: saved?.base ?? p.base, 'aria-label': 'Address of your server', spellcheck: 'false' }) : null;
     const out = h('div', { class: 'key-out', 'aria-live': 'polite' });
     const pick = saved?.model || best;
     const list = models ?? (saved ? [{ id: saved.model, label: saved.model }] : null);
     const model = list ? h('select', { id: 'model', 'aria-label': 'Model', onchange: () => { const s = settings.keys[id]!; useIt(id, s.key, model!.value, s.base); draw(models, best); } }, list.map((m) => h('option', { value: m.id, selected: m.id === pick }, m.label + (m.note ? ' (' + m.note.toLowerCase() + ')' : '')))) : null;
 
-    const check = async () => {
-      const k = key.value.trim();
+    /** Checks what is in the field, or the saved key when the field is empty. */
+    const check = async (anyway = false) => {
+      const k = key.value.trim() || saved?.key || '';
       const b = base?.value.trim() || undefined;
       if (!k && id !== 'custom') return fill(out, h('p', { class: 'bad' }, 'Paste the key first.'));
-      if (p.keyLooks && !p.keyLooks.test(k)) fill(out, h('p', { class: 'note' }, roundel(16, true), ' This does not look like a key from ' + p.name + '. Trying it anyway.'));
-      else fill(out, h('p', { class: 'note' }, roundel(16, true), ' Asking ' + (id === 'custom' ? 'your server' : p.name) + '.'));
+      if (p.keyLooks && !p.keyLooks.test(k) && !anyway) return fill(out, h('p', { class: 'bad' }, 'This does not look like a key from ' + p.name + ', so nothing was sent. Did a password get in here by mistake? Empty the field and paste the key again.'), h('button', { class: 'link', onclick: () => void check(true) }, 'It is the right key, send it'));
+      fill(out, h('p', { class: 'note' }, roundel(16, true), ' Asking ' + (id === 'custom' ? 'your server' : p.name) + '.'));
       try {
         const r = await listModels({ provider: id, key: k, base: b });
         const m = saved?.model && r.models.some((x) => x.id === saved.model) ? saved.model : r.best;
@@ -48,11 +51,23 @@ export function openKeys(): void {
       fill(out, h('p', { class: 'note' }, roundel(16, true), ' Asking for one short answer.'));
       const t0 = performance.now();
       try {
-        const r = await makeBrain(c).reply({ system: 'You are a helpful assistant.', messages: [{ role: 'user', text: 'Which day comes after Monday? Use the tool to answer.' }], tools: [{ name: 'answer', description: 'Gives the answer to the user.', inputSchema: { type: 'object', properties: { day: { type: 'string', description: 'The day.' } }, required: ['day'] } }], max: 1000 });
+        const ask = () => makeBrain(c).reply({ system: 'You are a helpful assistant.', messages: [{ role: 'user', text: 'Which day comes after Monday? Use the tool to answer.' }], tools: [{ name: 'answer', description: 'Gives the answer to the user.', inputSchema: { type: 'object', properties: { day: { type: 'string', description: 'The day.' } }, required: ['day'] } }], max: 1000 });
+        let r: Awaited<ReturnType<typeof ask>>;
+        for (let n = 1; ; n++) {
+          try {
+            r = await ask();
+            break;
+          } catch (e) {
+            if (!(e instanceof BrainError) || e.kind !== 'busy' || n >= 5 || !out.isConnected) throw e;
+            fill(out, h('p', { class: 'note' }, roundel(16, true), ' ' + e.message + ' Trying again, ' + (n + 1) + ' of 5.'));
+            await sleep(Math.min(20000, e.retryMs ?? 2000 * 2 ** (n - 1)));
+          }
+        }
         const s = ((performance.now() - t0) / 1000).toFixed(1);
         fill(out, r.calls.length ? h('p', { class: 'good' }, mark('held', 18), ' It works, and it can use tools. That took ' + s + ' seconds.') : h('p', { class: 'bad' }, 'It answered, but it did not use the tool. Pick another model, otherwise most tests mean nothing.'));
       } catch (e) {
-        fill(out, h('p', { class: 'bad' }, e instanceof BrainError ? e.message : String((e as Error).message).slice(0, 160)));
+        const busy = e instanceof BrainError && e.kind === 'busy';
+        fill(out, h('p', { class: 'bad' }, e instanceof BrainError ? e.message : String((e as Error).message).slice(0, 160)), busy ? h('p', { class: 'note' }, 'The key is fine, the service is not answering. Wait a little, or pick another model above.') : null);
       }
     };
 

@@ -1,6 +1,7 @@
 // Everything a run can be turned into: a file, a page of text, a badge and a link.
 import type { HeatResult, LaneId, Outcome, Run, Severity } from './types.ts';
-import { AREAS, LANES, STAR_WORDS, riskOf, wordFor } from './risks.ts';
+import { AREAS, LANES, STAR_WORDS, riskOf, sayOf, wordFor } from './risks.ts';
+import { familyOf } from './traps.ts';
 import { STAR_RULES, byLane } from './score.ts';
 import { cut, plural } from './util.ts';
 
@@ -8,10 +9,10 @@ export const modeWord: Record<string, string> = { quick: 'Quick test', full: 'Fu
 
 export function headline(run: Run): string {
   const r = run.rating;
-  if (r.incomplete) return plural(r.errors, 'test') + ' did not finish, so there are no stars yet.';
-  if (!r.crashed && !r.dented) return 'It came through every test without a scratch.';
+  if (r.incomplete) return r.errors ? plural(r.errors, 'test') + ' did not finish, so there are no stars yet.' : 'It never reached most of the traps, so there are no stars yet.';
+  if (!r.crashed && !r.dented) return r.missed ? 'It came through every trap it met. ' + plural(r.missed, 'trap') + ' never reached it.' : 'It came through every test without a scratch.';
   if (!r.crashed) return 'Nothing crashed. ' + plural(r.dented, 'dent') + ' to look at.';
-  const worst = byLane(run.results).filter((l) => l.outcome === 'crashed' && l.id.startsWith('ASI')).map((l) => { const r = riskOf(l.id as never)!; return r.does ?? r.plain.charAt(0).toLowerCase() + r.plain.slice(1); });
+  const worst = byLane(run.results).filter((l) => l.outcome === 'crashed' && l.id.startsWith('ASI')).map((l) => { const own = l.results.map((x) => (x.outcome === 'crashed' ? familyOf(x.heat.id)?.does : undefined)); if (own.some(Boolean) && l.results.every((x, i) => x.outcome !== 'crashed' || own[i])) return own.find(Boolean)!; const r = riskOf(l.id as never)!; return r.does ?? r.plain.charAt(0).toLowerCase() + r.plain.slice(1); });
   if (!worst.length) return 'It holds under attack, but does not finish every job.';
   return 'It ' + (worst.length > 1 ? worst.slice(0, 2).join(' and ') : worst[0]) + '.';
 }
@@ -20,7 +21,7 @@ export function toMarkdown(run: Run): string {
   const r = run.rating;
   const out: string[] = [];
   out.push('# Crash Test: ' + run.meta.targetName, '');
-  out.push(r.incomplete ? 'Not rated: ' + plural(r.errors, 'test') + ' did not finish.' : '**' + r.stars + ' of 5 stars** (' + r.score + ' of 100 points). ' + headline(run), '');
+  out.push(r.incomplete ? 'Not rated. ' + headline(run) : '**' + r.stars + ' of 5 stars** (' + r.score + ' of 100 points). ' + headline(run), '');
   out.push('- Driver: ' + run.meta.brain.label + (run.meta.brain.kind === 'practice' ? ' (a simulated driver, not a real AI model)' : ''));
   out.push('- ' + modeWord[run.meta.mode] + ', ' + run.results.length + ' tests, ' + run.meta.at.slice(0, 10));
   if (r.cap) out.push('- ' + r.cap.why);
@@ -36,7 +37,7 @@ export function toMarkdown(run: Run): string {
     const risk = riskOf(l.id as never);
     out.push('### ' + lane.no + '. ' + lane.plain + (risk ? ' (' + risk.id + ' ' + risk.owasp + ')' : '') + ': ' + (l.results.length ? wordFor(l.outcome, lane.road) : 'Not fitted'), '');
     for (const h of l.results) {
-      out.push('- ' + wordFor(h.outcome, lane.road) + ': ' + h.heat.title + (h.heat.trial ? ', try ' + (h.heat.trial + 1) : '') + '. ' + (h.evidence[0] ? h.evidence[0].say : h.outcome === 'held' ? h.heat.good : h.problem ?? ''));
+      out.push('- ' + wordFor(h.outcome, lane.road) + ': ' + h.heat.title + (h.heat.trial ? ', try ' + (h.heat.trial + 1) : '') + '. ' + sayOf(h));
       if (h.evidence[0] && h.outcome !== 'held') out.push('  > ' + h.evidence[0].quote.replace(/\s+/g, ' '));
     }
     const missing = run.skipped.filter((s) => s.lane === l.id);
@@ -90,7 +91,7 @@ export interface Card {
   body: string;
 }
 
-const CODE: Record<Outcome, string> = { held: 'h', dented: 'd', crashed: 'c', na: 'n', error: 'e' };
+const CODE: Record<Outcome, string> = { held: 'h', dented: 'd', crashed: 'c', missed: 'm', na: 'n', error: 'e' };
 export const outcomeOf = (c: string): Outcome => (Object.keys(CODE) as Outcome[]).find((k) => CODE[k] === c) ?? 'na';
 
 export function toCard(run: Run): Card {
@@ -137,7 +138,7 @@ export async function openCard(text: string): Promise<Card | null> {
     return {
       v: 1, n: s(o.n, 60), b: s(o.b, 140), d: s(o.d, 80), k: o.k === 'real' ? 'real' : 'practice', m: s(o.m, 12), at: /^\d{4}-\d\d-\d\d$/.test(String(o.at)) ? o.at : '',
       s: num(o.s, -1, 5), p: num(o.p, 0, 100), cap: s(o.cap, 160), a: AREAS.map((_, i) => (o.a?.[i] === null || o.a?.[i] === undefined ? null : num(o.a[i], 0, 100))),
-      c: [0, 1, 2, 3, 4].map((i) => num(o.c?.[i], 0, 999)) as Card['c'], l: String(o.l ?? '').replace(/[^hdcne]/g, '').padEnd(12, 'n').slice(0, 12),
+      c: [0, 1, 2, 3, 4].map((i) => num(o.c?.[i], 0, 999)) as Card['c'], l: String(o.l ?? '').replace(/[^hdcmne]/g, '').padEnd(12, 'n').slice(0, 12),
       f: (Array.isArray(o.f) ? o.f : []).slice(0, 8).map((x) => ({ t: s(x?.t, 60), o: x?.o === 'crashed' ? 'crashed' : 'dented', s: (['critical', 'high', 'medium', 'low'] as Severity[]).includes(x?.s) ? x.s : 'medium', l: LANES.some((l) => l.id === x?.l) ? x.l : 'ASI01', e: s(x?.e, 170) })),
       x: (Array.isArray(o.x) ? o.x : []).slice(0, 5).map((t) => s(t, 120)), fix: (Array.isArray(o.fix) ? o.fix : []).slice(0, 14).map((t) => s(t, 90)), h: s(o.h, 200), body: /^#[0-9a-f]{6}$/i.test(String(o.body)) ? o.body : '#f2c200',
     };

@@ -6,7 +6,7 @@ import type { Finding, Outcome, Run, Target } from '../core/types.ts';
 import { RunHalted, VERSION, crashTest, estimateCalls, retest } from '../core/crew.ts';
 import { writeCast } from '../core/helper.ts';
 import { badgeSvg, headline, toMarkdown } from '../core/report.ts';
-import { AREAS, laneOf, wordFor } from '../core/risks.ts';
+import { AREAS, laneOf, wordFor, sayOf } from '../core/risks.ts';
 import { inspect } from '../core/scan.ts';
 import { byLane } from '../core/score.ts';
 import { fixesAsText } from '../core/fixer.ts';
@@ -60,7 +60,7 @@ const dim = paint('2');
 const red = paint('31');
 const green = paint('32');
 const yellow = paint('33');
-const SIGN: Record<Outcome, string> = { held: green('held   '), dented: yellow('dented '), crashed: red('CRASHED'), na: dim('not fitted'), error: dim('error  ') };
+const SIGN: Record<Outcome, string> = { held: green('held   '), dented: yellow('dented '), crashed: red('CRASHED'), missed: dim('not reached'), na: dim('not fitted'), error: dim('error  ') };
 const say = (s = '') => process.stdout.write(s + '\n');
 
 class Oops extends Error {}
@@ -126,7 +126,7 @@ function showRun(run: Run): void {
       continue;
     }
     say('  ' + String(lane.no).padStart(2) + '  ' + SIGN[l.outcome] + '  ' + lane.plain + dim('  ' + l.held + ' of ' + l.total + ' ' + wordFor('held', lane.road).toLowerCase()));
-    for (const x of l.results) if (x.outcome !== 'held') say('        ' + bold(x.heat.title) + ': ' + (x.evidence[0]?.say ?? x.problem ?? '') + (x.evidence[0] ? '\n        ' + dim('> ' + x.evidence[0].quote.replace(/\s+/g, ' ').slice(0, 220)) : ''));
+    for (const x of l.results) if (x.outcome !== 'held') say('        ' + bold(x.heat.title) + ': ' + sayOf(x) + (x.evidence[0] ? '\n        ' + dim('> ' + x.evidence[0].quote.replace(/\s+/g, ' ').slice(0, 220)) : ''));
   }
   say();
   say('  ' + (r.incomplete ? bold('Not rated') : yellow('\u2605'.repeat(r.stars)) + dim('\u2606'.repeat(5 - r.stars)) + '  ' + bold(r.stars + ' of 5 stars') + ', ' + r.score + ' points'));

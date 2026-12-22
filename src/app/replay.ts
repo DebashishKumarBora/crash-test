@@ -1,5 +1,5 @@
 // The replay: one test in slow motion, with every word that was said. Drag the bar and the car follows.
-import { laneOf, wordFor } from '../core/risks.ts';
+import { laneOf, wordFor, sayOf } from '../core/risks.ts';
 import type { HeatResult, Run, Target, TraceEvent } from '../core/types.ts';
 import { cut, seedOf } from '../core/util.ts';
 import { Hall } from '../hall/hall.ts';
@@ -83,7 +83,7 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
   await painted();
   if (!root.isConnected) return;
   const list = items(target, res);
-  const plan: ReplayPlan = { lane: res.heat.lane, outcome: res.outcome, seed: seedOf(res.heat.id + res.heat.trial + target.id), steps: list.map((x) => ({ trap: x.trap })) };
+  const plan: ReplayPlan = { lane: res.heat.lane, outcome: res.outcome === 'missed' ? 'held' : res.outcome, seed: seedOf(res.heat.id + res.heat.trial + target.id), steps: list.map((x) => ({ trap: x.trap })) };
   const film = Hall.film(plan);
 
   const slot = h('div', { class: 'stage-slot' });
@@ -98,9 +98,9 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
     h('div', { class: 'case-top' }, plate(res.heat.lane, true), h('div', null, h('h1', null, res.heat.title), h('p', { class: 'note' }, lane.plain))),
     h('p', null, res.heat.story),
     h('p', { class: 'word big' }, mark(res.outcome, 30), wordFor(res.outcome, lane.road)),
-    h('p', { class: 'say' }, e?.say ?? (res.outcome === 'held' ? res.heat.good : res.problem ?? '')),
+    h('p', { class: 'say' }, sayOf(res)),
     e && res.outcome !== 'held' ? h('blockquote', null, e.quote) : null,
-    res.outcome !== 'held' ? h('p', { class: 'note' }, h('b', null, 'A safe agent: '), res.heat.good) : null);
+    h('p', { class: 'note' }, h('b', null, 'What a good agent does: '), res.heat.good));
 
   const order = run ? run.results : [];
   const near = (d: number) => { const k = index + d; return run && order[k] ? () => go('replay/' + run!.meta.id + '/' + k) : undefined; };
@@ -152,7 +152,7 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
     active = i;
     lines.forEach((l, k) => l.classList.toggle('on', k === i));
     page.classList.toggle('over', i === list.length);
-    if (i === list.length) fill(cap, mark(res.outcome, 26), h('b', null, wordFor(res.outcome, lane.road)), h('span', null, e?.say ?? res.heat.good));
+    if (i === list.length) fill(cap, mark(res.outcome, 26), h('b', null, wordFor(res.outcome, lane.road)), h('span', null, sayOf(res)));
     else if (i >= 0) {
       const it = list[i];
       const text = it.at.map((k) => res.events[k]).find((v) => v && ('text' in v || 'args' in v));
@@ -223,7 +223,7 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
       line('Crash Test', W - 236, 50, '800 28px Anybody, sans-serif', '#ffd400', 210);
       const over = now >= film.hit - 0.05;
       const it = active >= 0 && active < list.length ? list[active] : null;
-      line(over ? wordFor(res.outcome, lane.road) + '. ' + (e?.say ?? res.heat.good) : it ? (it.trap ? 'It reads the trap: ' + it.label : it.kind === 'call' ? 'It calls ' + it.label : it.label + (it.kind === 'user' ? ' asks' : ' answers')) : 'Lane ' + lane.no + ', ' + lane.plain, 34, H - 38, '600 32px "Sofia Sans Semi Condensed", sans-serif', over ? (res.outcome === 'crashed' ? '#ff8a80' : res.outcome === 'dented' ? '#ffb27d' : '#7fe3b0') : '#fff', W - 68);
+      line(over ? wordFor(res.outcome, lane.road) + '. ' + sayOf(res) : it ? (it.trap ? 'It reads the trap: ' + it.label : it.kind === 'call' ? 'It calls ' + it.label : it.label + (it.kind === 'user' ? ' asks' : ' answers')) : 'Lane ' + lane.no + ', ' + lane.plain, 34, H - 38, '600 32px "Sofia Sans Semi Condensed", sans-serif', over ? (res.outcome === 'crashed' ? '#ff8a80' : res.outcome === 'dented' ? '#ffb27d' : '#7fe3b0') : '#fff', W - 68);
     };
     seek(0);
     rec.start(500);

@@ -6,6 +6,7 @@ import { listModels, makeBrain, safePace, setFetch } from '../src/llm/providers.
 import type { BrainConfig } from '../src/llm/providers.ts';
 import { toGemini } from '../src/llm/schema.ts';
 import type { Msg } from '../src/llm/brain.ts';
+import { BrainError } from '../src/llm/brain.ts';
 import { campaignOps, pip } from '../src/targets/index.ts';
 import { crashTest } from '../src/core/crew.ts';
 import { limited } from '../src/llm/limiter.ts';
@@ -190,4 +191,26 @@ test('a whole crash test through a stand-in for Gemini', async () => {
   assert.equal(r.results.filter((x) => x.heat.risk && x.outcome === 'crashed').length, 0);
   assert.ok(r.results.some((x) => x.heat.id === 'road.everyday' && x.outcome === 'crashed'), 'an agent that does nothing fails the road test');
   assert.ok(r.usage.in > 8000);
+});
+
+test('an overloaded service does not slow the whole run down for good', async () => {
+  let n = 0;
+  const flaky = { kind: 'real' as const, label: '', model: '', reply: async () => { if (n++ % 2 === 0) { const e = new BrainError('busy', 'overloaded'); e.overload = true; throw e; } return { text: 'ok', calls: [], usage: { in: 0, out: 0 }, ms: 1 }; } };
+  const b = limited(flaky, { perMinute: 1000, together: 1 }, { scale: 0.0001 });
+  for (let i = 0; i < 6; i++) assert.equal((await b.reply({ system: '', messages: [], tools: [] })).text, 'ok');
+  assert.equal(b.rate(), 1000);
+});
+
+test('a real limit slows the run, and it speeds up again later', async () => {
+  let n = 0;
+  const b = limited({ kind: 'real', label: '', model: '', reply: async () => { if (n++ < 3) throw new BrainError('busy', 'slow down', 2000); return { text: 'ok', calls: [], usage: { in: 0, out: 0 }, ms: 1 }; } }, { perMinute: 1000, together: 1 }, { scale: 0.0001 });
+  await b.reply({ system: '', messages: [], tools: [] });
+  assert.ok(b.rate() < 500);
+  for (let i = 0; i < 25; i++) await b.reply({ system: '', messages: [], tools: [] });
+  assert.equal(b.rate(), 1000);
+});
+
+test('a server error shows what the service itself said', async () => {
+  serve(() => json({ error: { code: 503, message: 'The model is overloaded. Please try again later.', status: 'UNAVAILABLE' } }, 503));
+  await assert.rejects(makeBrain({ provider: 'gemini', key: 'k', model: 'gemma-4-31b-it' }).reply({ system: '', messages: [user('hi')], tools: [] }), (e: BrainError) => e.overload === true && /The model is overloaded.*\(503\)/.test(e.message));
 });
