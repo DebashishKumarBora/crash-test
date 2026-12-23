@@ -26,11 +26,25 @@ export interface Reply {
   raw?: unknown;
 }
 
+/** Where the time went, in milliseconds, and how often a question had to go out again. */
+export interface Waits {
+  /** Held back by the limit of questions a minute. */
+  questions: number;
+  /** Held back by the limit of tokens a minute. */
+  tokens: number;
+  /** The service was overloaded or could not be reached. */
+  busy: number;
+  again: number;
+  copies: number;
+}
+
 export interface Brain {
   kind: 'practice' | 'real';
   label: string;
   model: string;
   reply(ask: Ask): Promise<Reply>;
+  /** Only when something keeps the pace. */
+  waits?(): Waits;
 }
 
 /** Something went wrong with the AI service, said in plain words. */
@@ -40,6 +54,8 @@ export class BrainError extends Error {
   retryMs?: number;
   /** The service itself has trouble. Asking less often does not help, only trying again does. */
   overload?: boolean;
+  /** Which limit was hit, and how high it is when the service says so. */
+  limit?: { of: 'questions' | 'tokens'; value?: number };
   constructor(kind: BrainError['kind'], message: string, retryMs?: number) {
     super(message);
     this.name = 'BrainError';

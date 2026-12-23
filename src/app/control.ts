@@ -1,7 +1,7 @@
 // Connects a run to what people see: the cars, the lane list, the crew and the stars. A result shows up in the list at the
 // moment the car reaches its barrier, not before.
 import type { CrewEvent } from '../core/crew.ts';
-import { RunHalted, crashTest, oneTest, retest } from '../core/crew.ts';
+import { RunHalted, crashTest, oneTest, retest, sizeOf } from '../core/crew.ts';
 import type { Heat, HeatResult, Inspection, LaneId, Outcome, Patch, Run, Skipped, Target } from '../core/types.ts';
 import { laneOf, sayOf, suite } from '../core/risks.ts';
 import { byLane, crashWeight } from '../core/score.ts';
@@ -9,8 +9,8 @@ import { ownTrap } from '../core/traps.ts';
 import { mapSummary } from '../core/recon.ts';
 import { Stopped, plural, seedOf, timer } from '../core/util.ts';
 import type { Brain } from '../llm/brain.ts';
-import { limited } from '../llm/limiter.ts';
-import { makeBrain, safePace } from '../llm/providers.ts';
+import { carsFor, limited } from '../llm/limiter.ts';
+import { makeBrain, paceOf, safePace } from '../llm/providers.ts';
 import { practiceDriver } from '../llm/practice.ts';
 import { RUNUP } from '../hall/car.ts';
 import type { Hall } from '../hall/hall.ts';
@@ -57,8 +57,8 @@ export interface Live {
   run: Run | null;
   before: Run | null;
   trap: HeatResult | null;
-  /** Waiting for the service: until when, and why. */
-  wait: { until: number; why: string } | null;
+  /** Waiting for the service: until when, why, and whether the end of the wait is known. */
+  wait: { until: number; why: string; next?: boolean } | null;
   error: string;
 }
 
@@ -122,21 +122,22 @@ export function makeDriver(t: Target): { brain: Brain; helper?: Brain; together:
     const pace = reduced() ? 60 : live.mode === 'quick' ? 900 : live.mode === 'full' ? 560 : 230;
     return { brain: practiceDriver(t, { pace }), together: live.mode === 'quick' ? 4 : live.mode === 'full' ? 6 : 8 };
   }
-  const safe = safePace(d);
-  const pace = { ...safe, perMinute: settings.perMinute ?? safe.perMinute };
+  const pace = paceOf(d, settings.perMinute);
   const brain = limited(makeBrain(d), pace, {
     onWait: (ms, why) => {
-      live.wait = { until: Date.now() + ms, why: why === 'limit' ? 'Keeping to ' + pace.perMinute + ' questions a minute' : why };
+      const limit = why === 'tokens' || why === 'questions';
+      live.wait = { until: Date.now() + ms, why: !limit ? why : settings.perMinute && why === 'questions' ? 'Keeping to ' + plural(brain.rate(), 'question') + ' a minute.' : 'Waiting for the free limit of this model.', next: limit };
       tell('tick');
     },
   });
   // The second judge sits in another car when it can: its questions then have a limit of their own.
   const other = d.judge && d.judge !== d.model ? { ...d, model: d.judge } : null;
-  return { brain, helper: other ? limited(makeBrain(other), safePace(other)) : brain, together: pace.together };
+  return { brain, helper: other ? limited(makeBrain(other), safePace(other)) : brain, together: carsFor(pace, sizeOf(t)) };
 }
 
-/** Older versions ran fewer lanes at once, so their pace says nothing about this one. */
-export const tookKey = (model: string): string => model + '@1.1';
+
+/** The pace depends on the size of the agent as well. Older versions kept another pace, so theirs says nothing about this one. */
+export const tookKey = (model: string, target: string): string => model + '@' + target + '@1.2.1';
 
 export function canDrive(t: Target): boolean {
   return !!settings.driver || !!t.drill;
@@ -277,7 +278,7 @@ function plan(heats: Heat[], skipped: Skipped[]): void {
 
 export function done(run: Run): void {
   // Remembers how long an answer really took, so the next estimate is honest.
-  if (settings.driver && run.calls > 4 && !run.meta.by) save({ took: { ...settings.took, [tookKey(run.meta.brain.model)]: Math.round(run.ms / run.calls) } });
+  if (settings.driver && run.calls > 4 && !run.meta.by) save({ took: { ...settings.took, [tookKey(run.meta.brain.model, run.meta.targetId)]: Math.round(run.ms / run.calls) } });
   void stayAwake(false);
   live.run = run;
   live.status = 'done';

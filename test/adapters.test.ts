@@ -163,8 +163,8 @@ test('Anthropic: browser header, blocks go back untouched', async () => {
 test('model lists: only useful models, best one first', async () => {
   serve(() => json({ models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemma-4-31b-it', 'gemma-3-4b-it', 'gemini-3-flash-image', 'text-embedding-004', 'gemini-live-3'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) }));
   const g = await listModels({ provider: 'gemini', key: 'k' });
-  assert.deepEqual(g.models.map((m) => m.id), ['gemma-4-31b-it', 'gemini-3.5-flash-lite', 'gemini-3.8-flash']);
-  assert.equal(g.best, 'gemma-4-31b-it');
+  assert.deepEqual(g.models.map((m) => m.id), ['gemini-3.5-flash-lite', 'gemma-4-31b-it', 'gemini-3.8-flash']);
+  assert.equal(g.best, 'gemini-3.5-flash-lite', 'its free amount fits agents with many tools');
   serve(() => json({ data: [{ id: 'gpt-5.6', created: 9 }, { id: 'gpt-5.6-mini', created: 8 }, { id: 'whisper-1', created: 10 }, { id: 'gpt-4o-audio-preview', created: 11 }] }));
   assert.equal((await listModels({ provider: 'openai', key: 'k' })).best, 'gpt-5.6-mini');
   serve((c) => (c.url.endsWith('/key') ? json({ data: {} }) : json({ data: [{ id: 'a/b', supported_parameters: ['tools'] }, { id: 'c/d:free', supported_parameters: ['tools'] }, { id: 'e/f:free', supported_parameters: [] }] })));

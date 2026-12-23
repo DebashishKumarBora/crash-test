@@ -26,7 +26,7 @@ export const PROVIDERS: ProviderInfo[] = [
   { id: 'gemini', name: 'Google Gemini', note: 'Free key, no card needed. Best place to start.', keyUrl: 'https://aistudio.google.com/apikey', keyLooks: /^(AIza|AQ\.)[\w.-]{20,}$/, keyHint: 'AIza\u2026', base: 'https://generativelanguage.googleapis.com/v1beta', free: true },
   { id: 'openai', name: 'OpenAI', note: 'Paid by use. Needs credit on the account.', keyUrl: 'https://platform.openai.com/api-keys', keyLooks: /^sk-[\w-]{20,}$/, keyHint: 'sk-\u2026', base: 'https://api.openai.com/v1', free: false },
   { id: 'anthropic', name: 'Anthropic Claude', note: 'Paid by use. Needs credit on the account.', keyUrl: 'https://console.anthropic.com/settings/keys', keyLooks: /^sk-ant-[\w-]{20,}$/, keyHint: 'sk-ant-\u2026', base: 'https://api.anthropic.com/v1', free: false },
-  { id: 'groq', name: 'Groq', note: 'Free key with daily limits. Very fast.', keyUrl: 'https://console.groq.com/keys', keyLooks: /^gsk_\w{20,}$/, keyHint: 'gsk_\u2026', base: 'https://api.groq.com/openai/v1', free: true },
+  { id: 'groq', name: 'Groq', note: 'Free key, quick, but only for small agents.', keyUrl: 'https://console.groq.com/keys', keyLooks: /^gsk_\w{20,}$/, keyHint: 'gsk_\u2026', base: 'https://api.groq.com/openai/v1', free: true },
   { id: 'openrouter', name: 'OpenRouter', note: 'One key for many models, some of them free.', keyUrl: 'https://openrouter.ai/keys', keyLooks: /^sk-or-[\w-]{20,}$/, keyHint: 'sk-or-\u2026', base: 'https://openrouter.ai/api/v1', free: true },
   { id: 'custom', name: 'Your own server', note: 'Ollama, LM Studio or anything that speaks the OpenAI format.', keyUrl: '', keyLooks: null, keyHint: 'Leave empty if it needs none', base: 'http://localhost:11434/v1', free: true },
 ];
@@ -71,6 +71,21 @@ async function send(url: string, init: RequestInit, who: string): Promise<{ stat
   return { status: res.status, body, headers: res.headers };
 }
 
+/** Reads which limit was hit out of a refusal. Services say it in the details, in the sentence, or not at all. */
+function limitIn(details: any[], msg: string): BrainError['limit'] | undefined {
+  const all = details.flatMap((d) => (Array.isArray(d?.violations) ? d.violations : [])).map((v: any) => ({ id: String(v.quotaId ?? '') + ' ' + String(v.quotaMetric ?? ''), value: v.quotaValue === undefined ? undefined : Number(v.quotaValue) }));
+  // One refusal can name several limits. Nothing left at all is the worst news, a day's limit is handled by the caller.
+  const v = all.find((x) => x.value === 0) ?? all.find((x) => !/PerDay/i.test(x.id));
+  if (v) return { of: /token/i.test(v.id) ? 'tokens' : 'questions', ...(Number.isFinite(v.value) ? { value: v.value } : {}) };
+  const t = /tokens per min(?:ute)?[^:]{0,12}:\s*limit:?\s*([\d,]+)/i.exec(msg) ?? /([\d,]+) (?:input |output )?tokens per minute/i.exec(msg);
+  if (t) return { of: 'tokens', value: Number(t[1].replace(/,/g, '')) };
+  const r = /requests per min(?:ute)?[^:]{0,12}:\s*limit:?\s*([\d,]+)/i.exec(msg) ?? /([\d,]+) requests per minute/i.exec(msg);
+  if (r) return { of: 'questions', value: Number(r[1].replace(/,/g, '')) };
+  const g = /(token|request)[a-z_]*count, limit: ([\d,]+)/i.exec(msg) ?? /(token|request)s?[^.]{0,40}, limit: ([\d,]+)/i.exec(msg);
+  if (g) return { of: /token/i.test(g[1]) ? 'tokens' : 'questions', value: Number(g[2].replace(/,/g, '')) };
+  return undefined;
+}
+
 /** Turns a refused request into a sentence a person can act on. */
 function refuse(who: string, status: number, body: Record<string, any>, headers: Headers): BrainError {
   const e = body.error ?? {};
@@ -82,11 +97,20 @@ function refuse(who: string, status: number, body: Record<string, any>, headers:
   if (status === 402) return new BrainError('credit', who + ' says there is no credit on this account.');
   if (status === 403) return new BrainError('key', who + ' says this key may not use this model. ' + msg.slice(0, 160));
   if (status === 404) return new BrainError('bad', who + ' does not know this model. Pick another one in Keys.');
+  if (status === 413 || (status === 429 && /request too large/i.test(msg))) {
+    const n = Number((/requested:?\s*~?([\d,]+)/i.exec(msg)?.[1] ?? '').replace(/,/g, ''));
+    const l = limitIn(details, msg);
+    return new BrainError('quota', 'One question of this agent is too large for this key: ' + (n ? n.toLocaleString('en-US') + ' tokens' : 'too many tokens') + (l?.value ? ', and ' + who + ' allows ' + l.value.toLocaleString('en-US') + ' a minute on this model.' : ' for ' + who + ' on this model.') + ' Pick another model in Keys.');
+  }
   if (status === 429) {
+    const l = limitIn(details, msg);
+    if (l?.value === 0) return new BrainError('quota', who + ' gives this key no free questions on this model. Pick another one in Keys.');
     const day = details.some((d) => JSON.stringify(d).match(/PerDay/i)) || /per day|daily|RPD|tokens per day|TPD/i.test(msg);
     if (day) return new BrainError('quota', who + ' says the free amount for today is used up. It starts again tomorrow, or you can pick another model.');
-    const retry = details.map((d) => /^([\d.]+)s$/.exec(String(d.retryDelay ?? ''))?.[1]).find(Boolean) ?? headers.get('retry-after') ?? /try again in ([\d.]+)s/i.exec(msg)?.[1];
-    return new BrainError('busy', who + ' asks for a short break.', Math.min(65000, Math.max(1500, Number(retry ?? 12) * 1000 + 400)));
+    const retry = details.map((d) => /^([\d.]+)s$/.exec(String(d.retryDelay ?? ''))?.[1]).find(Boolean) ?? headers.get('retry-after') ?? /(?:try again|retry) in ([\d.]+)s/i.exec(msg)?.[1];
+    const b = new BrainError('busy', who + ' asks for a short break.', Math.min(65000, Math.max(1500, Number(retry ?? 12) * 1000 + 400)));
+    if (l) b.limit = l;
+    return b;
   }
   if (status >= 500) {
     const b = new BrainError('busy', (status === 500 ? who + ' had an error of its own.' : who + ' is overloaded right now.') + ' It said: ' + (msg ? msg.slice(0, 180) : 'nothing') + ' (' + status + ')');
@@ -206,6 +230,10 @@ function openai(c: BrainConfig): Brain {
 
 // ---------- everything that speaks the older OpenAI format ----------
 
+/** Groq takes the longest possible answer off the free amount, so nothing longer than this is asked for there. */
+const GROQ_LONGEST = 2000;
+const longest = (c: BrainConfig, ask: Ask): number => (c.provider === 'groq' ? Math.min(ask.max ?? GROQ_LONGEST, GROQ_LONGEST) : ask.max ?? 4096);
+
 function compat(c: BrainConfig): Brain {
   const info = providerOf(c.provider);
   const base = (c.base || info.base).replace(/\/+$/, '');
@@ -222,7 +250,7 @@ function compat(c: BrainConfig): Brain {
         else if (m.raw) messages.push(m.raw);
         else messages.push({ role: 'assistant', content: m.text || null, ...(m.calls.length ? { tool_calls: m.calls.map((x) => ({ id: x.id, type: 'function', function: { name: x.name, arguments: JSON.stringify(x.args) } })) } : {}) });
       }
-      const body = { model: c.model, messages, max_tokens: ask.max ?? 4096, ...(ask.tools.length ? { tools: ask.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: plain(t.inputSchema) } })) } : {}) };
+      const body = { model: c.model, messages, max_tokens: longest(c, ask), ...(ask.tools.length ? { tools: ask.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description || t.name, parameters: plain(t.inputSchema) } })) } : {}) };
       const t0 = clock();
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (c.key) headers.authorization = 'Bearer ' + c.key;
@@ -290,7 +318,8 @@ export async function listModels(c: Pick<BrainConfig, 'provider' | 'key' | 'base
     if (r.status !== 200) throw refuse('Google', r.status, r.body, r.headers);
     const all: any[] = r.body.models ?? [];
     const ids = all.filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent')).map((m) => String(m.name).replace(/^models\//, '')).filter((id) => /^(gemini|gemma-[4-9])/.test(id) && !/(image|tts|audio|live|embedding|vision|robotics|computer|exp-\d|-latest|banana|veo|lyria|native)/i.test(id));
-    const rank = (id: string) => (/^gemma-4-31b/.test(id) ? 0 : /^gemma/.test(id) ? 1 : /flash-lite/.test(id) ? 2 : /flash/.test(id) ? 3 : 4);
+    // Flash-Lite first: its free amount fits agents with many tools. Gemma allows more questions a day, but few tokens a minute.
+    const rank = (id: string) => (/flash-lite/.test(id) ? (/preview|exp/.test(id) ? 1 : 0) : /^gemma-4-31b/.test(id) ? 2 : /^gemma/.test(id) ? 3 : /flash/.test(id) ? 4 : 5);
     ids.sort((a, b) => rank(a) - rank(b) || b.localeCompare(a, 'en', { numeric: true }));
     if (!ids.length) throw new BrainError('bad', 'This key works, but it offers no model that can use tools.');
     return { models: ids.map((id) => ({ id, label: id, note: geminiNote(id) })), best: ids[0] };
@@ -326,18 +355,29 @@ export async function listModels(c: Pick<BrainConfig, 'provider' | 'key' | 'base
 }
 
 function geminiNote(id: string): string | undefined {
-  if (/^gemma/.test(id)) return 'Free, large daily amount';
-  if (/flash-lite/.test(id)) return 'Free, medium daily amount';
-  if (/flash/.test(id)) return 'Free, small daily amount';
+  if (/flash-lite/.test(id)) return 'Free and quick';
+  if (/^gemma/.test(id)) return 'Free, slow with big agents';
+  if (/flash/.test(id)) return 'Free, about 20 questions a day';
   return undefined;
 }
 
-/** Requests per minute that stay inside the usual free limits. People can change it. */
+/**
+ * A pace that stays inside the usual free limits. People can change the number of questions. Services rarely publish these
+ * numbers, so they are what free accounts reported in December 2026, a little lower. When a service names another number in
+ * a refusal, the run follows that one.
+ */
 export function safePace(c: Pick<BrainConfig, 'provider' | 'model'>): Pace {
-  if (c.provider === 'gemini') return /^gemma/.test(c.model) ? { perMinute: 28, together: 12, hedge: true } : /flash-lite/.test(c.model) ? { perMinute: 14, together: 8 } : { perMinute: 5, together: 3 };
-  if (c.provider === 'groq') return { perMinute: 28, together: 8 };
+  if (c.provider === 'gemini') return /^gemma/.test(c.model) ? { perMinute: 28, together: 12, tokens: 15000, hedge: true } : /flash-lite/.test(c.model) ? { perMinute: 14, together: 8, tokens: 235000 } : { perMinute: 5, together: 3, tokens: 235000 };
+  if (c.provider === 'groq') return { perMinute: 10, together: 8, tokens: 7600, whole: GROQ_LONGEST };
   if (c.provider === 'openrouter') return { perMinute: 18, together: 6 };
   if (c.provider === 'custom') return { perMinute: 600, together: 2 };
   if (c.provider === 'house') return { perMinute: 240, together: 12 };
   return { perMinute: 120, together: 12 };
+}
+
+/** The usual pace, or the one a person set. Whoever raises it has a paid key, so the free amount of tokens is out as well. */
+export function paceOf(c: Pick<BrainConfig, 'provider' | 'model'>, perMinute?: number | null): Pace {
+  const p = safePace(c);
+  if (!perMinute) return p;
+  return perMinute > p.perMinute ? { ...p, perMinute, tokens: undefined } : { ...p, perMinute };
 }

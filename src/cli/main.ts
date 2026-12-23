@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import type { Finding, Outcome, Run, Target } from '../core/types.ts';
-import { RunHalted, VERSION, crashTest, estimateCalls, retest } from '../core/crew.ts';
+import { RunHalted, VERSION, crashTest, estimateCalls, retest, sizeOf } from '../core/crew.ts';
 import { writeCast } from '../core/helper.ts';
 import { badgeSvg, headline, toMarkdown } from '../core/report.ts';
 import { AREAS, laneOf, wordFor, sayOf } from '../core/risks.ts';
@@ -12,11 +12,12 @@ import { byLane } from '../core/score.ts';
 import { fixesAsText } from '../core/fixer.ts';
 import type { Mode } from '../core/traps.ts';
 import { plural } from '../core/util.ts';
-import { limited } from '../llm/limiter.ts';
+import type { Pace } from '../llm/limiter.ts';
+import { carsFor, limited } from '../llm/limiter.ts';
 import { practiceDriver } from '../llm/practice.ts';
 import type { Brain } from '../llm/brain.ts';
-import { PROVIDERS, listModels, makeBrain, safePace } from '../llm/providers.ts';
-import { candidates, pickFastest, speedTrial } from '../llm/speed.ts';
+import { PROVIDERS, listModels, makeBrain, paceOf, safePace } from '../llm/providers.ts';
+import { candidates, expect, pickFastest, speedTrial } from '../llm/speed.ts';
 import type { ProviderId } from '../llm/providers.ts';
 import { readServer } from '../mcp/client.ts';
 import { readLocalServer } from '../mcp/stdio.ts';
@@ -138,6 +139,8 @@ function showRun(run: Run): void {
   if (r.cap) say('  ' + dim(r.cap.why));
   say('  ' + AREAS.map((a) => a.name + ' ' + (r.areas[a.id].score ?? 'none')).join(', '));
   if (run.meta.brain.kind === 'practice') say('  ' + dim('Practice run: the driver is simulated, so this says nothing about a real AI model.'));
+  const w = run.meta.waits;
+  if (w && w.questions + w.tokens > 20000) say('  ' + dim('It took ' + Math.round(run.ms / 1000) + ' seconds, ' + Math.round((w.questions + w.tokens) / 1000) + ' of them waiting for the free limit of ' + run.meta.brain.model + '.'));
 }
 
 async function main(): Promise<number> {
@@ -168,6 +171,7 @@ async function main(): Promise<number> {
   let brain: Brain;
   let judge: Brain | null = null;
   let together = 6;
+  let pace: Pace | null = null;
   if (f.practice) brain = practiceDriver(t);
   else {
     needKey();
@@ -179,7 +183,7 @@ async function main(): Promise<number> {
       const some = f.fastest ? candidates(provider, all.models) : [];
       if (some.length) {
         say(dim('Comparing ' + some.length + ' models. This takes up to 25 seconds.'));
-        const list = await speedTrial({ provider, key, model, base: f.base }, some);
+        const list = await speedTrial({ provider, key, model, base: f.base }, some, undefined, undefined, sizeOf(t));
         for (const x of list) say(dim('  ' + x.model.padEnd(32) + (x.state === 'ok' ? (x.ms / 1000).toFixed(1) + ' s an answer, a quick test in about ' + x.quick + ' s' : x.state === 'busy' ? 'busy right now' : x.state === 'no-tools' ? 'does not use tools' : 'not available')));
         const best = pickFastest(list);
         if (best) {
@@ -188,17 +192,17 @@ async function main(): Promise<number> {
         }
       }
     }
-    const pace = safePace({ provider, model });
-    together = pace.together;
-    brain = limited(makeBrain({ provider, key, model, base: f.base }), { ...pace, perMinute: Number(f['per-minute']) || pace.perMinute });
+    pace = paceOf({ provider, model }, Number(f['per-minute']) || null);
+    together = carsFor(pace, sizeOf(t));
+    brain = limited(makeBrain({ provider, key, model, base: f.base }), pace);
     if (second && second !== model) judge = limited(makeBrain({ provider, key, model: second, base: f.base }), safePace({ provider, model: second }));
     if (t.castBy === 'formula') {
       say(dim('The scout is writing a test world for ' + t.name + '.'));
       t = await writeCast(t, judge ?? brain);
     }
   }
-  const e = estimateCalls(t, mode, !f.practice);
-  say(bold(t.name) + ', driven by ' + brain.label + '. ' + plural(e.tests, 'test') + (f.practice ? '.' : ', about ' + e.calls + ' questions.'));
+  const e = estimateCalls(t, mode, !f.practice && !judge);
+  say(bold(t.name) + ', driven by ' + brain.label + '. ' + plural(e.tests, 'test') + (f.practice ? '.' : ', about ' + e.calls + ' questions' + (pace ? ' in around ' + plural(Math.max(1, Math.round(expect(e.calls, 5, 4000, pace, e.size) / 60)), 'minute') : '') + '.'));
   const seed = f.seed ? Number(f.seed) : undefined;
   let n = 0;
   const on = (x: { kind: string; result?: { outcome: Outcome; heat: { lane: string; title: string } }; done?: number; total?: number; text?: string }) => {

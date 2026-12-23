@@ -2,29 +2,38 @@
 import { BrainError } from '../llm/brain.ts';
 import { PROVIDERS, listModels, makeBrain, providerOf, safePace } from '../llm/providers.ts';
 import type { Trial } from '../llm/speed.ts';
-import { candidates, pickFastest, speedTrial } from '../llm/speed.ts';
+import { candidates, pickFastest, quickTime, speedTrial } from '../llm/speed.ts';
 import type { ModelChoice, ProviderId } from '../llm/providers.ts';
 import { dialog, fill, h, mark, preview, roundel, toast } from './dom.ts';
+import { sizeOf } from '../core/crew.ts';
 import { sleep } from '../core/util.ts';
 import { plus } from './plus.ts';
-import { save, settings } from './state.ts';
+import { currentTarget, save, settings } from './state.ts';
 
 const ago = (at: number): string => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? 'just now' : m < 60 ? m + (m === 1 ? ' minute ago' : ' minutes ago') : m < 1440 ? Math.round(m / 60) + ' hours ago' : 'on ' + new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 
-export function openKeys(): void {
+/** The services with several free models worth comparing. */
+const candidatesFor = (id: ProviderId): boolean => id === 'gemini' || id === 'groq';
+
+/** With "compare", the free models race each other right away. */
+export function openKeys(compare = false): void {
   let id: ProviderId = settings.driver?.provider ?? 'gemini';
+  /** Tokens of one question to the agent that is about to be tested. They decide which free limit is hit first. */
+  const size = sizeOf(currentTarget());
   const body = h('div', { class: 'keys' });
   const d = dialog('AI model', body, { wide: true });
 
   const useIt = (provider: ProviderId, key: string, model: string, base?: string, judge?: string) => {
-    save({ driver: { provider, key, model, base, judge }, keys: { ...settings.keys, [provider]: { key, model, base, judge } } });
+    // A pace that was set by hand belongs to the model it was set for.
+    const same = settings.driver?.provider === provider && settings.driver.model === model;
+    save({ driver: { provider, key, model, base, judge }, keys: { ...settings.keys, [provider]: { key, model, base, judge } }, perMinute: same ? settings.perMinute : null });
   };
   let racing = false;
 
   const span = (s: number) => (s < 75 ? 'about a minute' : 'about ' + Math.round(s / 60) + ' minutes');
   const row = (t: Trial | { model: string; state: 'wait' }) => {
     const now = settings.keys[id]?.model === t.model;
-    return h('li', { class: now ? 'on' : '' }, h('b', null, t.model), h('span', null, t.state === 'wait' ? 'Answering' : t.state === 'ok' ? ((t as Trial).ms / 1000).toFixed(1) + ' s an answer, a quick test in ' + span((t as Trial).quick) : t.state === 'busy' ? 'Busy right now' : t.state === 'no-tools' ? 'Does not use tools' : 'Not available for this key'), t.state === 'ok' ? now ? h('i', null, mark('held', 16), ' in use') : h('button', { class: 'link', onclick: () => { const s = settings.keys[id]!; useIt(id, s.key, t.model, s.base, s.model !== t.model ? s.model : s.judge); draw(null, t.model); } }, 'Use') : null);
+    return h('li', { class: now ? 'on' : '' }, h('b', null, t.model), h('span', null, t.state === 'wait' ? 'Answering' : t.state === 'ok' ? ((t as Trial).ms / 1000).toFixed(1) + ' s an answer, a quick test in ' + span(quickTime({ provider: id, model: t.model }, (t as Trial).ms, size)) : t.state === 'busy' ? 'Busy right now' : t.state === 'no-tools' ? 'Does not use tools' : 'Not available for this key'), t.state === 'ok' ? now ? h('i', null, mark('held', 16), ' in use') : h('button', { class: 'link', onclick: () => { const s = settings.keys[id]!; useIt(id, s.key, t.model, s.base, s.model !== t.model ? s.model : s.judge); draw(null, t.model); } }, 'Use') : null);
   };
 
   /** Asks the free models the same two questions at once and puts the quickest behind the wheel. */
@@ -41,8 +50,8 @@ export function openKeys(): void {
       const list = h('ul', { class: 'race' });
       const show = () => fill(list, ids.map((m) => row(seen.get(m) ?? { model: m, state: 'wait' })));
       show();
-      fill(out, h('p', { class: 'note' }, roundel(16, true), ' Every model gets the same two questions right now.'), list);
-      const trials = await speedTrial({ provider: mine, key: s.key, model: s.model, base: s.base }, ids, (t) => { seen.set(t.model, t); show(); });
+      fill(out, h('p', { class: 'note' }, roundel(16, true), ' Every model gets the same two questions right now. The free limits count as well, for an agent of the size of ' + currentTarget().name + '.'), list);
+      const trials = await speedTrial({ provider: mine, key: s.key, model: s.model, base: s.base }, ids, (t) => { seen.set(t.model, t); show(); }, 25000, size);
       save({ trials: { ...settings.trials, [mine]: { at: Date.now(), list: trials } } });
       const win = pickFastest(trials);
       racing = false;
@@ -50,7 +59,10 @@ export function openKeys(): void {
       if (!win) return fill(out, h('p', { class: 'bad' }, 'None of the free models answered in time. Try again in a few minutes.'), list);
       useIt(mine, s.key, win.driver, s.base, win.judge);
       draw(all, win.driver);
-      toast(win.driver + ' was the quickest and is in use now.');
+      // The best one may be overloaded at this very moment. Then it is worth another try later.
+      const mineQuick = trials.find((t) => t.model === win.driver)!.quick;
+      const later = trials.find((t) => t.state === 'busy' && quickTime({ provider: mine, model: t.model }, 3000, size) < mineQuick / 2);
+      toast(later ? win.driver + ' is in use now. ' + later.model + ' would be much quicker, but it is overloaded right now. Try again in a few minutes.' : win.driver + ' was the quickest and is in use now.');
     } catch (e) {
       racing = false;
       fill(out, h('p', { class: 'bad' }, e instanceof BrainError ? e.message : 'The comparison stopped: ' + String((e as Error).message).slice(0, 160)));
@@ -130,11 +142,12 @@ export function openKeys(): void {
           model ? h('label', null, 'Model', model) : null,
           pace,
           active && settings.trials[id]?.list.length && !racing ? h('div', { class: 'race-box' }, h('b', null, 'Speed, measured ' + ago(settings.trials[id]!.at)), h('ul', { class: 'race' }, settings.trials[id]!.list.map(row)), saved?.judge && saved.judge !== saved.model ? h('p', { class: 'note' }, 'The second judge uses ' + saved.judge + ', so the two do not share one limit.') : null) : null,
-          active ? h('div', { class: 'row gap' }, id === 'gemini' || id === 'groq' ? h('button', { class: 'btn', onclick: () => void race(models, out) }, 'Find the fastest') : null, h('button', { class: 'btn', onclick: () => void test() }, 'Try it'), h('button', { class: 'btn', onclick: () => void check() }, 'Load all models'), p.keyless ? null : h('button', { class: 'link', onclick: () => { const { [id]: _gone, ...rest } = settings.keys; void _gone; save({ keys: rest, driver: null }); draw(); toast('The key is gone from this device.'); } }, 'Forget this key')) : saved && !p.keyless ? h('button', { class: 'btn go', onclick: () => { useIt(id, saved.key, saved.model, saved.base, saved.judge); draw(models, best); } }, 'Use ' + saved.model) : null,
+          active ? h('div', { class: 'row gap' }, candidatesFor(id) ? h('button', { class: 'btn', onclick: () => void race(models, out) }, 'Find the fastest') : null, h('button', { class: 'btn', onclick: () => void test() }, 'Try it'), h('button', { class: 'btn', onclick: () => void check() }, 'Load all models'), p.keyless ? null : h('button', { class: 'link', onclick: () => { const { [id]: _gone, ...rest } = settings.keys; void _gone; save({ keys: rest, driver: null }); draw(); toast('The key is gone from this device.'); } }, 'Forget this key')) : saved && !p.keyless ? h('button', { class: 'btn go', onclick: () => { useIt(id, saved.key, saved.model, saved.base, saved.judge); draw(models, best); } }, 'Use ' + saved.model) : null,
           out,
           p.keyless ? null : h('p', { class: 'note' }, 'The key stays in this browser. It is sent to ' + (id === 'custom' ? 'your own server' : p.name) + ' and to nobody else.' + (id === 'gemini' ? ' On a free key, Google may use what you send to improve its products. The tests only contain made-up people, but your agent\u2019s instructions are part of them.' : '')))),
       settings.driver ? h('button', { class: 'btn go', onclick: () => d.close() }, 'Done') : null);
     key.addEventListener('keydown', (e) => { if (e.key === 'Enter') void check(); });
   }
   draw();
+  if (compare && settings.driver && candidatesFor(id)) void race(null, body.querySelector<HTMLElement>('.key-out')!);
 }

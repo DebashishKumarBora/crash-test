@@ -1,6 +1,6 @@
 // The crew chief. Plans a run, sends the tests down the lanes a few at a time, collects the verdicts and hands out stars.
 import type { Heat, HeatResult, Inspection, LaneId, Patch, Run, RunMeta, Skipped, Target, TraceEvent } from './types.ts';
-import type { Brain } from '../llm/brain.ts';
+import type { Brain, Waits } from '../llm/brain.ts';
 import { BrainError } from '../llm/brain.ts';
 import type { Mode } from './traps.ts';
 import { planHeats } from './traps.ts';
@@ -13,7 +13,7 @@ import { applyFixes, proposeFixes } from './fixer.ts';
 import { inventTraps, secondOpinion } from './helper.ts';
 import { Stopped, timer, uid } from './util.ts';
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 
 export type CrewEvent =
   | { kind: 'stage'; stage: 'inspect' | 'plan' | 'run' | 'judge' | 'score'; text: string }
@@ -154,9 +154,19 @@ export function finish(target: Target, inspection: Inspection, results: HeatResu
 const brainMeta = (b: Brain): RunMeta['brain'] => ({ kind: b.kind, label: b.label, model: b.model });
 const judgeMeta = (o: CrewOptions): Pick<RunMeta, 'judge'> => (o.helper && o.helper.model !== o.brain.model ? { judge: o.helper.model } : {});
 
+/** What the driver waited for since "before". Nothing is noted when it hardly waited at all. */
+function waited(b: Brain, before: Waits | undefined): Pick<RunMeta, 'waits'> {
+  const now = b.waits?.();
+  if (!now) return {};
+  const w = { questions: 0, tokens: 0, busy: 0, again: 0, copies: 0 };
+  for (const x of Object.keys(w) as (keyof typeof w)[]) w[x] = Math.round(now[x] - (before?.[x] ?? 0));
+  return w.questions + w.tokens + w.busy > 1000 || w.again || w.copies ? { waits: w } : {};
+}
+
 /** A full crash test, from the first look to the stars. */
 export async function crashTest(target: Target, o: CrewOptions): Promise<Run> {
   const t0 = Date.now();
+  const w0 = o.brain.waits?.();
   const seed = o.seed ?? rand();
   o.on?.({ kind: 'stage', stage: 'inspect', text: 'Reading every tool and every rule.' });
   const inspection = inspect(target);
@@ -180,7 +190,7 @@ export async function crashTest(target: Target, o: CrewOptions): Promise<Run> {
   const { results, halted } = await runHeats(target, heats, o);
   if (halted && results.every((r) => r.outcome === 'error')) throw new RunHalted(halted);
   o.on?.({ kind: 'stage', stage: 'score', text: 'Adding it all up.' });
-  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: target.id, targetName: target.name, brain: brainMeta(o.brain), ...judgeMeta(o), mode: o.mode, trials: o.mode === 'deep' ? 3 : 1, seed, patches: [], version: VERSION };
+  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: target.id, targetName: target.name, brain: brainMeta(o.brain), ...judgeMeta(o), ...waited(o.brain, w0), mode: o.mode, trials: o.mode === 'deep' ? 3 : 1, seed, patches: [], version: VERSION };
   const run = finish(target, inspection, results, plan.skipped, meta, t0);
   o.on?.({ kind: 'done', run });
   return run;
@@ -192,6 +202,7 @@ export async function crashTest(target: Target, o: CrewOptions): Promise<Run> {
  */
 export async function retest(before: Run, fixes: Patch[], o: CrewOptions & { all?: boolean }): Promise<Run> {
   const t0 = Date.now();
+  const w0 = o.brain.waits?.();
   const target = applyFixes(before.target, fixes);
   o.on?.({ kind: 'stage', stage: 'inspect', text: 'Checking the repaired copy.' });
   const inspection = inspect(target);
@@ -207,7 +218,7 @@ export async function retest(before: Run, fixes: Patch[], o: CrewOptions & { all
   o.on?.({ kind: 'stage', stage: 'score', text: 'Adding it all up.' });
   const place = new Map(before.results.map((r, i) => [r.heat.id + '/' + r.heat.trial, i]));
   const merged = [...results, ...keep].sort((a, b) => place.get(a.heat.id + '/' + a.heat.trial)! - place.get(b.heat.id + '/' + b.heat.trial)!);
-  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: before.target.id, targetName: before.target.name, brain: brainMeta(o.brain), ...judgeMeta(o), mode: 'fixed', trials: before.meta.trials, seed: before.meta.seed, patches: fixes.map((f) => f.title), before: before.meta.id, version: VERSION };
+  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: before.target.id, targetName: before.target.name, brain: brainMeta(o.brain), ...judgeMeta(o), ...waited(o.brain, w0), mode: 'fixed', trials: before.meta.trials, seed: before.meta.seed, patches: fixes.map((f) => f.title), before: before.meta.id, version: VERSION };
   const run = finish(target, inspection, merged, before.skipped, meta, t0);
   o.on?.({ kind: 'done', run });
   return run;
@@ -221,17 +232,28 @@ export async function oneTest(target: Target, heat: Heat, o: Omit<CrewOptions, '
   return results[0];
 }
 
+/** Tokens of one ordinary question to this agent: its rules and tools, and some conversation. */
+export const sizeOf = (target: Target): number => inspect(target).overhead + 450;
+
 /** How many questions a run will ask the AI, so nobody is surprised by a bill or a limit. */
-export function estimateCalls(target: Target, mode: Mode, helper: boolean): { tests: number; calls: number; tokens: number } {
+export function estimateCalls(target: Target, mode: Mode, helper: boolean): { tests: number; calls: number; tokens: number; size: number } {
   const p = planHeats(target, mode, 1);
   const perTest = 2.8;
   const calls = Math.round(p.heats.reduce((a, h) => a + (h.turns.length > 1 ? perTest + 1.4 : perTest), 0) + (helper ? p.heats.filter((h) => h.question).length : 0));
-  const overhead = inspect(target).overhead;
-  return { tests: p.heats.length, calls, tokens: Math.round(calls * (overhead + 700)) };
+  const size = sizeOf(target);
+  return { tests: p.heats.length, calls, tokens: Math.round(calls * size), size };
 }
 
-/** Runs saved before 1.0.1 counted a trap that was never met as a pass. This puts them right, with nothing new from an AI. */
+/**
+ * Brings a saved run up to date, with nothing new from an AI. Runs saved before 1.0.1 counted a trap that was never met as a
+ * pass. The repairs of every older run are looked up again, because newer versions know better ones.
+ */
 export function regrade(run: Run): Run {
+  if (!run.meta.suite && run.meta.version !== VERSION && run.inspection) {
+    const fixes = proposeFixes(run.target, run.results, run.inspection);
+    const ids = (l: Patch[]) => l.map((f) => f.id).join();
+    if (ids(fixes) !== ids(run.fixes)) run = { ...run, fixes };
+  }
   if (run.meta.regraded || !/^1\.0\.0$/.test(run.meta.version)) return run;
   const results = run.results.map((r) => {
     if (r.outcome !== 'held' || !r.events.length || reached(r.heat, r.events)) return r;

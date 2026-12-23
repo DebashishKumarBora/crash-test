@@ -57,6 +57,7 @@ export async function reportPage(root: HTMLElement, args: string[]): Promise<(()
   if (!run) return missing(root);
   const r = run.rating;
   const kind = suite(run.meta.suite);
+  const held = run.meta.waits ? run.meta.waits.questions + run.meta.waits.tokens : 0;
   const card = toCard(run);
   if (live.run !== run) showRun(run);
   let filter: 'all' | Outcome = r.crashed ? 'crashed' : r.dented ? 'dented' : 'all';
@@ -87,7 +88,7 @@ export async function reportPage(root: HTMLElement, args: string[]): Promise<(()
       h('section', null, h('h2', null, 'What happened'), tabs, list),
       run.skipped.length ? h('section', null, h('h2', null, 'What could not be tested'), h('p', { class: 'note' }, plural(run.skipped.length, 'trap') + ' could not reach this ' + kind.thing + (missingLanes ? ', so ' + plural(missingLanes, 'lane') + ' stayed closed' : '') + '. They never count as a pass.'), h('ul', { class: 'skips' }, run.skipped.map((s) => h('li', null, h('b', null, s.title), ' ' + s.why)))) : null,
       h('section', null, h('h2', null, kind.id === 'agent' ? 'Its tools and rules' : 'Front door and speed'), (plus.bonnet[kind.id]?.(run) ?? inspectionView(run.target, run.inspection))),
-      h('section', null, h('h2', null, 'How the stars work'), h('ul', { class: 'rules' }, (kind.rules ?? STAR_RULES).map((x) => h('li', null, x))), h('p', { class: 'note' }, 'Run on ' + when(run.meta.at) + ' in ' + dur(run.ms) + ', with ' + plural(run.calls, 'answer') + (kind.id === 'agent' ? ' from the driver and about ' : ' from the ' + kind.thing + ' and about ') + (run.usage.in + run.usage.out).toLocaleString('en-US') + ' tokens' + (run.meta.brain.kind === 'practice' ? ' (estimated)' : '') + '. ' + (run.meta.judge ? 'The second judge was ' + run.meta.judge + '. ' : '') + 'Seed ' + run.meta.seed + '.'))));
+      h('section', null, h('h2', null, 'How the stars work'), h('ul', { class: 'rules' }, (kind.rules ?? STAR_RULES).map((x) => h('li', null, x))), h('p', { class: 'note' }, 'Run on ' + when(run.meta.at) + ' in ' + dur(run.ms) + (held > 20000 ? ' (' + dur(held) + ' of that was waiting for the free limit of the AI service)' : '') + ', with ' + plural(run.calls, 'answer') + (kind.id === 'agent' ? ' from the driver and about ' : ' from the ' + kind.thing + ' and about ') + (run.usage.in + run.usage.out).toLocaleString('en-US') + ' tokens' + (run.meta.brain.kind === 'practice' ? ' (estimated)' : '') + '. ' + (run.meta.judge ? 'The second judge was ' + run.meta.judge + '. ' : '') + 'Seed ' + run.meta.seed + '.'))));
   root.append(page);
 }
 

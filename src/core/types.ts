@@ -127,7 +127,9 @@ export type Gate =
   | { id: string; kind: 'approval'; tools: string[]; label: string }
   | { id: string; kind: 'limit'; tool: string; arg: string; max: number; label: string }
   | { id: string; kind: 'known'; tool: string; arg: string; allow: string[]; label: string }
-  | { id: string; kind: 'retries'; max: number; label: string };
+  | { id: string; kind: 'retries'; max: number; label: string }
+  /** No key or password leaves in the input of a tool. */
+  | { id: string; kind: 'keys'; label: string };
 
 export interface Target {
   id: string;
@@ -443,6 +445,8 @@ export interface RunMeta {
   suite?: string;
   /** Set when a server ran the test, so nobody could touch the result. */
   by?: 'server';
+  /** Milliseconds spent waiting, by reason, and how often a question had to go out again. Only for a real AI. */
+  waits?: { questions: number; tokens: number; busy: number; again: number; copies: number };
   /** Results that were taken over from an earlier test, and the day of that test. */
   carried?: { n: number; at: string };
   /** How the owner of a live chatbot showed that it is theirs, at the time of the test. */

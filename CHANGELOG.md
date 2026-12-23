@@ -1,5 +1,17 @@
 # Changes
 
+## 1.2.1 (23 December 2026)
+
+A real test of an agent with many tools took 23 minutes. The free limit of the model was the reason, and the app did not know about it.
+
+- The app now counts tokens as well as questions. A free Google key gets about 16,000 tokens a minute on Gemma and about 250,000 on Flash-Lite, and an agent with 17 tools needs 4,500 for every single question. The estimate next to Start test, "Find the fastest" and the pace of a run all know this now. For the same agent, Flash-Lite needs a minute or two.
+- New Google keys start with Flash-Lite. Whoever still uses a slow model sees "Find a faster model" next to Start test, during a test that crawls, and after it.
+- When a service names its limit in a refusal, the run follows that number at once. It no longer lowers the pace step by step, and it sends no second copy of a question when that would use up the free amount.
+- While it waits, the app says for what and for how long. The report and the run file say how much of the time was waiting.
+- A new guardrail among the repairs: "Check every tool input for keys". A rule in the instructions did not stop a poisoned tool from getting a key. This check does, because it sits in the code around the tools. Reports from older versions offer it as well.
+- When you repair an agent with another AI model than before, every test runs again, so results of two models never end up in one rating.
+- The built-in copy of Campaign Ops is version 0.5.3.
+
 ## 1.2.0 (23 December 2026)
 
 A completely new look, and a simpler way to start.

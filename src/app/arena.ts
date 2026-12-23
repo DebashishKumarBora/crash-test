@@ -3,10 +3,10 @@ import { laneOf, wordFor, sayOf } from '../core/risks.ts';
 import { headline, modeWord } from '../core/report.ts';
 import { estimateCalls } from '../core/crew.ts';
 import { TRAP_WORDS, planHeats, trapIdeas } from '../core/traps.ts';
-import type { HeatResult, LaneId, Target } from '../core/types.ts';
+import type { HeatResult, LaneId, Run, Target } from '../core/types.ts';
 import { plural } from '../core/util.ts';
 import { get } from '../core/util.ts';
-import { safePace } from '../llm/providers.ts';
+import { paceOf } from '../llm/providers.ts';
 import { expect } from '../llm/speed.ts';
 import { CREW, PRACTICE_NAME, canDrive, clearHall, live, sendTrap, showRun, start, stop, tookKey, watch } from './control.ts';
 import type { LaneView } from './control.ts';
@@ -34,17 +34,48 @@ function up(): void {
   window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
 }
 
-function minutes(t: Target): string {
+/** What the next test will take. When a free limit makes it long, it says so and offers a way out. */
+function minutes(t: Target): (Node | null)[] {
   const d = settings.driver;
-  const e = estimateCalls(t, settings.mode, !!d);
-  if (!d) return 'Practice run, about 15 seconds. No key needed.';
-  const pace = { ...safePace(d), ...(settings.perMinute ? { perMinute: settings.perMinute } : {}) };
-  const last = settings.took[tookKey(d.model)];
+  const say = (...x: (string | Node | null)[]) => [h('p', { class: 'note' }, ...x)];
+  if (!d) return say('Practice run, about 15 seconds. No key needed.');
+  const own = !!d.judge && d.judge !== d.model;
+  const e = estimateCalls(t, settings.mode, !own);
+  const pace = paceOf(d, settings.perMinute);
+  const last = settings.took[tookKey(d.model, t.id)];
   const measured = settings.trials[d.provider]?.list.find((x) => x.model === d.model && x.state === 'ok')?.ms;
   // Without a measurement: Gemma on a free key is slow, the others answer within a few seconds.
   const each = measured ?? (/^gemma/.test(d.model) ? 12000 : 3000);
-  const s = last ? (e.calls * last) / 1000 : expect(e.calls, 5, each, pace);
-  return (last ? 'Takes ' : 'Takes around ') + (s < 75 ? 'a minute' : plural(Math.round(s / 60), 'minute')) + (last ? ', judging by your last run.' : ', longer when the service is busy.');
+  const s = last ? (estimateCalls(t, settings.mode, false).calls * last) / 1000 : expect(e.calls, 5, each, pace, e.size);
+  const time = (last ? 'Takes ' : 'Takes around ') + (s < 75 ? 'a minute' : plural(Math.round(s / 60), 'minute'));
+  const fits = pace.tokens ? Math.max(1, Math.floor(pace.tokens / (e.size + (pace.whole ?? 0)))) : 0;
+  if (s > 200 && fits && fits < pace.perMinute) return [...say(time + '. For an agent this big, the free limit of this model is ' + plural(fits, 'question') + ' a minute.'), faster()];
+  return say(time + (last ? ', judging by your last run.' : ', longer when the service is busy.'));
+}
+
+const faster = () => h('button', { class: 'link', id: 'faster', onclick: () => openKeys(true) }, 'Find a faster model');
+
+/** Said after a test that spent most of its time waiting. */
+function slow(run: Run): HTMLElement | null {
+  const w = run.meta.waits;
+  if (!w || run.ms < 180000 || settings.driver?.model !== run.meta.brain.model) return null;
+  const held = w.questions + w.tokens;
+  const most = Math.max(held, w.busy);
+  if (most < run.ms * 0.4) return null;
+  return h('p', { class: 'note' }, 'It took ' + plural(Math.round(run.ms / 60000), 'minute') + '. For about ' + Math.max(1, Math.round(most / 60000)) + ' of them ' + (held >= w.busy ? 'it waited for the free limit of ' + run.meta.brain.model + '. ' : run.meta.brain.model + ' was overloaded. '), faster());
+}
+
+/** A test that crawls says so while it runs, with the way out next to it. The line stays in place, so no click misses it. */
+const crawl = () => h('p', { class: 'note crawl', hidden: true }, h('span', null), ' ', h('button', { class: 'link', onclick: () => { stop(); openKeys(true); } }, 'Stop and find a faster model'));
+
+function drawCrawl(el: HTMLElement | null): void {
+  if (!el) return;
+  const gone = Date.now() - live.t0;
+  const left = live.done ? (gone / live.done) * (live.total - live.done) : Infinity;
+  // Once it is there it only goes away when the end is near.
+  el.hidden = live.practice || live.remote || live.suite !== 'agent' || live.kind === 'trap' || !live.total || gone < 90000 || left < (el.hidden ? 240000 : 120000);
+  const say = Number.isFinite(left) ? 'At this pace it takes about ' + Math.max(2, Math.round(left / 60000)) + ' more minutes.' : 'This model is very slow right now.';
+  if (!el.hidden && el.firstElementChild!.textContent !== say) el.firstElementChild!.textContent = say;
 }
 
 // ---------- the bar ----------
@@ -126,7 +157,7 @@ function setup(): HTMLElement {
     h('div', { class: 'dock' },
       h('div', { class: 'bar' }, what, how, who, run),
       h('div', { class: 'dock-foot' },
-        h('p', { class: 'note' }, x ? x.note(settings.mode) : ok ? minutes(t) : t.name + ' is a real agent, so it needs a real AI. A free Google key is enough.'),
+        ...(!x && ok ? minutes(t) : [h('p', { class: 'note' }, x ? x.note(settings.mode) : t.name + ' is a real agent, so it needs a real AI. A free Google key is enough.')]),
         ...plus.setup.map((f) => (x ? null : f(t))),
         x ? h('button', { class: 'link', onclick: () => x.open() }, 'Settings and weekly check') : ok ? (t.cast.door ? h('button', { class: 'link', onclick: () => openWorkshop(t) }, 'Write your own trap') : null) : h('button', { class: 'link', onclick: () => go('garage/' + t.id) }, 'Read its inspection, no key needed'))));
 }
@@ -150,7 +181,8 @@ function figures(crashed: number, dented: number, held: number): HTMLElement {
 
 function progress(): HTMLElement {
   const n = live.total ? live.done / live.total : 0;
-  const wait = live.wait && live.wait.until > Date.now() + 800 ? live.wait.why : '';
+  const left = live.wait ? live.wait.until - Date.now() : 0;
+  const wait = left > 800 ? live.wait!.why + (live.wait!.next ? ' Next question in ' + Math.ceil(left / 1000) + ' s.' : '') : '';
   return h('div', { class: 'progress' },
     h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': live.done, 'aria-valuemin': 0, 'aria-valuemax': live.total, 'aria-label': 'Tests finished' }, h('i', { style: { transform: 'scaleX(' + n.toFixed(3) + ')' } })),
     h('p', { class: 'clock' }, h('span', null, 'T+'), clock(Date.now() - live.t0)),
@@ -164,6 +196,7 @@ function running(): HTMLElement {
     h('div', { class: 'pip', hidden: true }, h('p', null)),
     h('div', { id: 'crew' }, crewList()),
     h('p', { class: 'note driver' }, (live.suite === 'agent' ? 'AI model: ' : 'Address: ') + live.driver),
+    crawl(),
     h('div', { class: 'tele' }, h('div', { id: 'progress' }, progress()), h('button', { class: 'btn small', onclick: stop }, 'Stop')));
 }
 
@@ -183,6 +216,7 @@ function result(): HTMLElement {
     figures(r.crashed, r.dented, r.held),
     b ? h('p', { class: 'note' }, 'Before the repairs it had ' + plural(b.rating.stars, 'star') + '.') : null,
     r.cap ? h('p', { class: 'note' }, r.cap.why) : null,
+    slow(run),
     live.practice ? h('p', { class: 'note stamp-line' }, 'Practice run. The driver is simulated, so this says nothing about a real AI model.') : null,
     h('div', { class: 'acts' },
       run.fixes.length && !best && !b ? h('button', { class: 'btn go', onclick: () => go('fix/' + run.meta.id) }, 'Repair and test again') : null,
@@ -328,12 +362,23 @@ export async function arenaPage(root: HTMLElement): Promise<(() => void) | void>
       }
     }
     drawTick();
+    drawCrawl(main.querySelector<HTMLElement>('.crawl'));
   };
   const size = (x: Stage): [number, number, number] => { const r = x.el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), window.devicePixelRatio || 1]; };
   refresh('all');
 
+  // A choice made while the hall is still being built shows up at once as well.
+  const paintIdle = () => {
+    const x = chosen();
+    st?.hall?.setLivery({ body: x ? '#8b9098' : currentTarget().paint.body, armor: false });
+  };
+  const off = [watch((w) => refresh?.(w)), onChange(() => { if (before() || live.status === 'failed') { paintIdle(); refresh?.('all'); } })];
+
   await painted();
-  if (!page.isConnected) return;
+  if (!page.isConnected) {
+    off.forEach((f) => f());
+    return;
+  }
   const stage = mount(slot, padOf);
   st = stage;
   if (stage.hall) {
@@ -379,11 +424,6 @@ export async function arenaPage(root: HTMLElement): Promise<(() => void) | void>
     hall.setPip([a.left - b.left, a.top - b.top, a.width, a.height]);
   };
 
-  const paintIdle = () => {
-    const x = chosen();
-    stage.hall?.setLivery({ body: x ? '#8b9098' : currentTarget().paint.body, armor: false });
-  };
-  const off = [watch((w) => refresh?.(w)), onChange(() => { if (before() || live.status === 'failed') { paintIdle(); refresh?.('all'); } })];
   if (live.status === 'idle') paintIdle();
   const timer = window.setInterval(() => { if (live.wait || busyNow()) refresh?.('tick'); }, 1000);
   const fit = () => { if (stage.hall) stage.hall.closeups = !wide(); look(); drawLanes(); };

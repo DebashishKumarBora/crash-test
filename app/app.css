@@ -171,6 +171,8 @@ body[data-page=hall] #page{min-height:100dvh}
 .crew span{color:var(--fg3)}
 .crew .busy b,.crew .busy span{color:#fff}
 .running .driver{margin-top:-14px}
+.running .crawl{margin-top:-10px;color:var(--fg2)}
+.running .crawl .link{display:block}
 .tele{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
 .progress{display:grid;grid-template-columns:auto auto;justify-content:start;gap:0 26px;align-items:end}
 .clock{font-size:32px;line-height:1.1;letter-spacing:-.03em;white-space:nowrap}
@@ -515,7 +517,7 @@ mark{background:#fff;color:#000;border-radius:3px;padding:1px 4px;box-decoration
 [data-status=running] .main-panel,[data-status=done] .side,[data-status=failed] .side{position:static;width:auto;background:none;overflow:visible;padding:0}
 .running,.side>.main-panel>.result{padding:26px var(--side) 0;height:auto}
 .running{display:grid;gap:24px}
-.tele{order:-1;margin:0}
+.tele,.running .crawl{order:-1;margin:0}
 .running .driver{margin-top:-8px}
 [data-status=running] .lane-panel,.lane-panel{position:static;padding:0 var(--side) 60px}
 [data-status=running] .lane-panel h2{display:block}

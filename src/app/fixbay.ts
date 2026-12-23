@@ -44,7 +44,9 @@ export async function fixPage(root: HTMLElement, args: string[]): Promise<(() =>
   const slot = h('div', { class: 'stage-slot' });
   const list = h('ul', { class: 'fixes' });
   const bar = h('div', { class: 'fix-bar' });
-  let all = run.meta.brain.kind === 'practice';
+  // Results of two different models do not belong in one rating.
+  const moved = run.meta.brain.kind === 'real' && run.meta.by !== 'server' && !!settings.driver && settings.driver.model !== run.meta.brain.model;
+  let all = run.meta.brain.kind === 'practice' || moved;
 
   const chosen = () => run.fixes.filter((f) => on.has(f.id));
   const drawBar = () => {
@@ -54,8 +56,8 @@ export async function fixPage(root: HTMLElement, args: string[]): Promise<(() =>
     fill(bar,
       h('button', { class: 'btn go', disabled: !n || !ok, onclick: () => { go(''); if (!plus.repair?.(run, chosen(), all)) void repair(run, chosen(), all); } }, n ? 'Test it with ' + plural(n, 'repair') : 'Pick at least one repair'),
       ok ? null : h('button', { class: 'btn', onclick: () => openKeys() }, 'Connect an AI first'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: all, onchange: (e: Event) => { all = (e.target as HTMLInputElement).checked; drawBar(); } }), 'Run every test again'),
-      h('p', { class: 'note' }, plural(again, 'test') + (all ? '.' : '. The ones that held are taken over, and the road test always runs again.')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: all, disabled: moved, onchange: (e: Event) => { all = (e.target as HTMLInputElement).checked; drawBar(); } }), 'Run every test again'),
+      h('p', { class: 'note' }, plural(again, 'test') + (moved ? '. This run was driven by ' + run.meta.brain.model + ' and you now use ' + settings.driver!.model + ', so every test runs again.' : all ? '.' : '. The ones that held are taken over, and the road test always runs again.')),
       h('button', { class: 'btn', disabled: !n, onclick: () => void copy(fixesAsText(t, chosen()), 'The repairs are copied. Paste them into your agent.') }, 'Copy the repairs'));
   };
   const draw = () => {
@@ -80,5 +82,4 @@ export async function fixPage(root: HTMLElement, args: string[]): Promise<(() =>
     st.hall.setLivery({ body: t.paint.body, armor: !!after });
     st.hall.present(now.rating.crashed ? 1 : now.rating.dented ? 0.25 : 0);
   }
-  void settings;
 }

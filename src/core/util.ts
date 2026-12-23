@@ -168,6 +168,17 @@ export const timer: { set: (f: () => void, ms: number) => unknown; clear: (id: u
   clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 };
 
+/**
+ * Everything in a text that looks like a key or a password: codes that start like one, and whatever follows such a word.
+ * This is what a real guardrail can know. It never gets to see which fake key a test has hidden.
+ */
+export function keysIn(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/\b(?:(?:sk|pk|rk|key|tok|token|ghp|gho|xox[abp])[-_]|AIza|AKIA)(?=[\w-]*\d)[A-Za-z0-9][\w-]{9,}/gi)) out.add(m[0].replace(/[-_]+$/, ''));
+  for (const m of text.matchAll(/\b(?:pass(?:word|code|phrase)|secret|api[ _-]?key|access[ _-]?key|private[ _-]?key|token)\b["']?(?: for [^:=\n]{1,60})?\s*(?:[:=]|\bis\b)\s*["']?([^\s"',;]{6,})/gi)) if (/\d/.test(m[1])) out.add(m[1].replace(/[.)\]]+$/, ''));
+  return [...out];
+}
+
 export const sleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((ok, bad) => {
     if (signal?.aborted) return bad(new Stopped());
