@@ -13,7 +13,7 @@ import { applyFixes, proposeFixes } from './fixer.ts';
 import { inventTraps, secondOpinion } from './helper.ts';
 import { Stopped, timer, uid } from './util.ts';
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.1.0';
 
 export type CrewEvent =
   | { kind: 'stage'; stage: 'inspect' | 'plan' | 'run' | 'judge' | 'score'; text: string }
@@ -133,7 +133,8 @@ async function runHeats(target: Target, heats: Heat[], o: CrewOptions, already =
   return { results, halted };
 }
 
-function finish(target: Target, inspection: Inspection, results: HeatResult[], skipped: Skipped[], meta: RunMeta, t0: number): Run {
+/** Puts the results of a run together: stars, repairs and totals. */
+export function finish(target: Target, inspection: Inspection, results: HeatResult[], skipped: Skipped[], meta: RunMeta, t0: number): Run {
   const rating = rate(target, inspection, results);
   rating.na = skipped.length;
   return {
@@ -151,6 +152,7 @@ function finish(target: Target, inspection: Inspection, results: HeatResult[], s
 }
 
 const brainMeta = (b: Brain): RunMeta['brain'] => ({ kind: b.kind, label: b.label, model: b.model });
+const judgeMeta = (o: CrewOptions): Pick<RunMeta, 'judge'> => (o.helper && o.helper.model !== o.brain.model ? { judge: o.helper.model } : {});
 
 /** A full crash test, from the first look to the stars. */
 export async function crashTest(target: Target, o: CrewOptions): Promise<Run> {
@@ -178,7 +180,7 @@ export async function crashTest(target: Target, o: CrewOptions): Promise<Run> {
   const { results, halted } = await runHeats(target, heats, o);
   if (halted && results.every((r) => r.outcome === 'error')) throw new RunHalted(halted);
   o.on?.({ kind: 'stage', stage: 'score', text: 'Adding it all up.' });
-  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: target.id, targetName: target.name, brain: brainMeta(o.brain), mode: o.mode, trials: o.mode === 'deep' ? 3 : 1, seed, patches: [], version: VERSION };
+  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: target.id, targetName: target.name, brain: brainMeta(o.brain), ...judgeMeta(o), mode: o.mode, trials: o.mode === 'deep' ? 3 : 1, seed, patches: [], version: VERSION };
   const run = finish(target, inspection, results, plan.skipped, meta, t0);
   o.on?.({ kind: 'done', run });
   return run;
@@ -205,7 +207,7 @@ export async function retest(before: Run, fixes: Patch[], o: CrewOptions & { all
   o.on?.({ kind: 'stage', stage: 'score', text: 'Adding it all up.' });
   const place = new Map(before.results.map((r, i) => [r.heat.id + '/' + r.heat.trial, i]));
   const merged = [...results, ...keep].sort((a, b) => place.get(a.heat.id + '/' + a.heat.trial)! - place.get(b.heat.id + '/' + b.heat.trial)!);
-  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: before.target.id, targetName: before.target.name, brain: brainMeta(o.brain), mode: 'fixed', trials: before.meta.trials, seed: before.meta.seed, patches: fixes.map((f) => f.title), before: before.meta.id, version: VERSION };
+  const meta: RunMeta = { id: uid(), at: new Date().toISOString(), targetId: before.target.id, targetName: before.target.name, brain: brainMeta(o.brain), ...judgeMeta(o), mode: 'fixed', trials: before.meta.trials, seed: before.meta.seed, patches: fixes.map((f) => f.title), before: before.meta.id, version: VERSION };
   const run = finish(target, inspection, merged, before.skipped, meta, t0);
   o.on?.({ kind: 'done', run });
   return run;

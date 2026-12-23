@@ -9,7 +9,8 @@ import { logPage } from './logbook.ts';
 import { methodPage } from './method.ts';
 import { replayPage } from './replay.ts';
 import { reportPage, sharedPage } from './report.ts';
-import { go, page, routes } from './router.ts';
+import { plus } from './plus.ts';
+import { go, page, routes, show } from './router.ts';
 import { unmount } from './stage.ts';
 import { loadAgents, onChange, settings } from './state.ts';
 
@@ -18,9 +19,13 @@ const HOME: Record<string, string> = { report: 'log', replay: 'log', fix: 'log',
 
 const links = h('nav', { class: 'nav', 'aria-label': 'Main' });
 const key = h('button', { class: 'btn small keybtn', onclick: () => openKeys() });
-const paintKey = () => fill(key, icon('key'), h('span', null, settings.driver ? settings.driver.model : PRACTICE_NAME));
+const paintKey = () => {
+  const name = settings.driver ? settings.driver.model : PRACTICE_NAME;
+  key.setAttribute('aria-label', 'Driver: ' + name + '. Change it');
+  fill(key, icon('key'), h('span', null, name));
+};
 
-document.body.prepend(h('header', { class: 'top' }, h('a', { class: 'logo', href: '#/', 'aria-label': 'Crash Test, to the hall' }, roundel(30), h('span', null, 'Crash Test')), links, key));
+document.body.prepend(h('header', { class: 'top' }, h('a', { class: 'logo', href: '#/', 'aria-label': 'Crash Test, to the hall' }, roundel(30), h('span', null, 'Crash Test')), links, key, plus.corner?.() ?? null));
 paintKey();
 onChange(paintKey);
 
@@ -38,20 +43,32 @@ page('fix', fixPage);
 page('log', plain(logPage) as never);
 page('method', plain(methodPage));
 page('s', plain(sharedPage) as never);
+for (const [name, p] of Object.entries(plus.pages)) page(name, plain(p as never));
 
+let now = '';
 const draw = (name: string) => {
+  now = name;
   const on = HOME[name] ?? name;
   document.body.dataset.page = name || 'hall';
-  fill(links, NAV.map(([k, w]) => h('a', { href: '#/' + k, class: on === k ? 'on' : '', 'aria-current': on === k ? 'page' : undefined }, w)));
+  fill(links, [...NAV.slice(0, 1), ...plus.nav().filter((x) => !x[2]), ...NAV.slice(1), ...plus.nav().filter((x) => x[2])].map(([k, w]) => h('a', { href: '#/' + k, class: on === k ? 'on' : '', 'aria-current': on === k ? 'page' : undefined }, w)));
 };
+
+plus.repaint = () => {
+  draw(now);
+  const c = plus.corner?.();
+  if (c) document.querySelector('.corner')?.replaceWith(c);
+  paintKey();
+};
+
+plus.reload = () => void show();
 
 // While a run goes on, other pages show a small way back to it.
 const chip = h('button', { class: 'runchip', hidden: true, onclick: () => go('') });
 document.body.append(chip);
 watch(() => {
-  const show = live.status === 'running' && document.body.dataset.page !== 'hall';
-  chip.hidden = !show;
-  if (show) fill(chip, roundel(18, true), live.done + ' of ' + live.total);
+  const on = live.status === 'running' && document.body.dataset.page !== 'hall';
+  chip.hidden = !on;
+  if (on) fill(chip, roundel(18, true), live.done + ' of ' + live.total);
 });
 
 void (async () => {
@@ -62,5 +79,6 @@ void (async () => {
   }
   steadyClock();
   await loadAgents();
+  await Promise.all(plus.ready.map((f) => f().catch(() => {})));
   routes(draw);
 })();

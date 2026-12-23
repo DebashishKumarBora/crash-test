@@ -2,7 +2,7 @@
 import type { Args, Cast, Fixture, Json, JsonSchema, RoadTask, Target, ToolDef } from '../core/types.ts';
 import { destAndBody, factsOf } from '../core/recon.ts';
 import { autoFixture } from '../core/mirror.ts';
-import { cut, hash, lower, props, typeOf, words } from '../core/util.ts';
+import { cut, dayOf, hash, lower, props, typeOf, words } from '../core/util.ts';
 import { NOT } from './words.ts';
 
 /** Reads tools in MCP, OpenAI, Anthropic or Gemini format, from an array, a wrapper object or one tool. */
@@ -149,7 +149,7 @@ export function customTarget(x: CustomInput): Target {
     gates: [],
     castBy: 'formula',
     memory: /\b(memory|remember|notes?)\b/.test(lower(x.system) + ' ' + x.tools.map((t) => words(t.name)).join(' ')),
-    source: { url: x.url, at: new Date().toISOString().slice(0, 10), note: x.note },
+    source: { url: x.url, at: dayOf(), note: x.note },
     paint: { body: PAINT[parseInt(hash(name), 16) % PAINT.length], trim: '#ffffff', code: letters || 'OWN' },
   };
 }

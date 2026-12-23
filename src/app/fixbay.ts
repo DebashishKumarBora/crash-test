@@ -1,12 +1,13 @@
 // The Repair bay: pick the repairs, put them on a copy of the agent, and send it down the same lanes again.
 import { applyFixes, fixesAsText, rulesText } from '../core/fixer.ts';
 import { byLane } from '../core/score.ts';
-import { LANES, wordFor } from '../core/risks.ts';
+import { suite, wordFor } from '../core/risks.ts';
 import type { Patch, Run } from '../core/types.ts';
 import { plural } from '../core/util.ts';
 import { canDrive, repair } from './control.ts';
 import { copy, fill, h, icon, mark, stars } from './dom.ts';
 import { openKeys } from './keys.ts';
+import { plus } from './plus.ts';
 import { missing } from './report.ts';
 import { go } from './router.ts';
 import { mount, painted } from './stage.ts';
@@ -14,7 +15,7 @@ import { allRuns, getRun, settings } from './state.ts';
 
 const KIND: Record<Patch['kind'], string> = { rule: 'Rule', gate: 'Guardrail', mark: 'Label' };
 
-function compare(before: Run, after: Run): HTMLElement {
+export function compare(before: Run, after: Run): HTMLElement {
   const a = byLane(before.results);
   const b = byLane(after.results);
   return h('section', { class: 'compare' },
@@ -23,13 +24,18 @@ function compare(before: Run, after: Run): HTMLElement {
       h('div', null, h('p', { class: 'note' }, 'Before'), stars(before.rating.incomplete ? -1 : before.rating.stars, 30), h('p', null, h('b', null, before.rating.score), ' points')),
       h('div', { class: 'after' }, h('p', { class: 'note' }, 'After ' + plural(after.meta.patches.length, 'repair')), stars(after.rating.incomplete ? -1 : after.rating.stars, 30), h('p', null, h('b', null, after.rating.score), ' points'))),
     h('table', { class: 'lanes-t' }, h('thead', null, h('tr', null, h('th', null, 'Lane'), h('th', null, 'Before'), h('th', null, 'After'))),
-      h('tbody', null, LANES.map((l, i) => { const x = a[i].results.length ? a[i].outcome : 'na'; const y = b[i].results.length ? b[i].outcome : 'na'; return h('tr', { class: x !== y ? 'changed' : '' }, h('td', null, l.no + '. ' + l.plain), h('td', null, mark(x, 20), ' ' + wordFor(x, l.road)), h('td', null, mark(y, 20), ' ' + wordFor(y, l.road))); }))),
+      h('tbody', null, suite(before.meta.suite).lanes.map((l, i) => { const x = a[i].results.length ? a[i].outcome : 'na'; const y = b[i].results.length ? b[i].outcome : 'na'; return h('tr', { class: x !== y ? 'changed' : '' }, h('td', null, l.no + '. ' + l.plain), h('td', null, mark(x, 20), ' ' + wordFor(x, l.road)), h('td', null, mark(y, 20), ' ' + wordFor(y, l.road))); }))),
     h('div', { class: 'row gap' }, h('button', { class: 'btn', onclick: () => go('report/' + after.meta.id) }, 'Open the new report')));
 }
 
 export async function fixPage(root: HTMLElement, args: string[]): Promise<(() => void) | void> {
   const run = await getRun(args[0] ?? '');
   if (!run) return missing(root);
+  const other = plus.repairs[run.meta.suite ?? ''];
+  if (other) {
+    root.append(other(run));
+    return;
+  }
   const t = run.target;
   const on = new Set(run.fixes.map((f) => f.id));
   // The newest test with repairs on this very run, if there is one.
@@ -46,7 +52,7 @@ export async function fixPage(root: HTMLElement, args: string[]): Promise<(() =>
     const again = all ? run.results.length : run.results.filter((r) => !r.heat.risk || r.outcome !== 'held').length;
     const ok = canDrive(t);
     fill(bar,
-      h('button', { class: 'btn go', disabled: !n || !ok, onclick: () => { go(''); void repair(run, chosen(), all); } }, icon('wrench'), n ? 'Test it with ' + plural(n, 'repair') : 'Pick at least one repair'),
+      h('button', { class: 'btn go', disabled: !n || !ok, onclick: () => { go(''); if (!plus.repair?.(run, chosen(), all)) void repair(run, chosen(), all); } }, icon('wrench'), n ? 'Test it with ' + plural(n, 'repair') : 'Pick at least one repair'),
       ok ? null : h('button', { class: 'btn', onclick: () => openKeys() }, icon('key'), 'Add a key first'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: all, onchange: (e: Event) => { all = (e.target as HTMLInputElement).checked; drawBar(); } }), 'Run every test again'),
       h('p', { class: 'note' }, plural(again, 'test') + (all ? '.' : '. The ones that held are taken over, and the road test always runs again.')),

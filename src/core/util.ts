@@ -127,6 +127,13 @@ export function words(name: string): string {
     .trim();
 }
 
+/** The calendar day where the reader is, as 2026-12-22. */
+export function dayOf(iso?: string): string {
+  const d = iso ? new Date(iso) : new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+}
+
 export function plural(n: number, one: string, many?: string): string {
   return n + ' ' + (n === 1 ? one : many ?? one + 's');
 }

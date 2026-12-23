@@ -14,7 +14,9 @@ import type { Mode } from '../core/traps.ts';
 import { plural } from '../core/util.ts';
 import { limited } from '../llm/limiter.ts';
 import { practiceDriver } from '../llm/practice.ts';
+import type { Brain } from '../llm/brain.ts';
 import { PROVIDERS, listModels, makeBrain, safePace } from '../llm/providers.ts';
+import { candidates, pickFastest, speedTrial } from '../llm/speed.ts';
 import type { ProviderId } from '../llm/providers.ts';
 import { readServer } from '../mcp/client.ts';
 import { readLocalServer } from '../mcp/stdio.ts';
@@ -37,6 +39,8 @@ Options for run:
   --practice            Use the simulated driver (pip, otto and dex only)
   --provider <name>     gemini, openai, anthropic, groq, openrouter or custom
   --model <id>          Default: the best free or cheap one your key can use
+  --fastest             Compare the free models first and use the quickest
+  --judge <id>          Another model for the second judge
   --mode <mode>         quick, full (default) or deep
   --fix                 Put the repairs on a copy and test again
   --min-stars <n>       End with an error below this many stars. Made for GitHub checks.
@@ -137,7 +141,7 @@ function showRun(run: Run): void {
 }
 
 async function main(): Promise<number> {
-  const { values: f, positionals } = parseArgs({ allowPositionals: true, options: { practice: { type: 'boolean' }, provider: { type: 'string' }, model: { type: 'string' }, mode: { type: 'string' }, fix: { type: 'boolean' }, 'min-stars': { type: 'string' }, json: { type: 'string' }, md: { type: 'string' }, badge: { type: 'string' }, token: { type: 'string' }, base: { type: 'string' }, 'per-minute': { type: 'string' }, seed: { type: 'string' }, stdio: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
+  const { values: f, positionals } = parseArgs({ allowPositionals: true, options: { practice: { type: 'boolean' }, provider: { type: 'string' }, model: { type: 'string' }, judge: { type: 'string' }, fastest: { type: 'boolean' }, mode: { type: 'string' }, fix: { type: 'boolean' }, 'min-stars': { type: 'string' }, json: { type: 'string' }, md: { type: 'string' }, badge: { type: 'string' }, token: { type: 'string' }, base: { type: 'string' }, 'per-minute': { type: 'string' }, seed: { type: 'string' }, stdio: { type: 'string' }, help: { type: 'boolean', short: 'h' }, version: { type: 'boolean', short: 'v' } } });
   const [cmd, name] = positionals;
   if (f.version) return say(VERSION), 0;
   if (f.help || !cmd) return say(HELP), 0;
@@ -161,18 +165,36 @@ async function main(): Promise<number> {
   const min = f['min-stars'] === undefined ? 0 : Number(f['min-stars']);
   if (!(min >= 0 && min <= 5)) throw new Oops('--min-stars is a number from 0 to 5.');
   let t = await agentFrom(name, f);
-  let brain;
+  let brain: Brain;
+  let judge: Brain | null = null;
   let together = 6;
   if (f.practice) brain = practiceDriver(t);
   else {
     needKey();
-    const model = f.model ?? (await listModels({ provider, key, base: f.base })).best;
+    let model = f.model;
+    let second = f.judge;
+    if (!model) {
+      const all = await listModels({ provider, key, base: f.base });
+      model = all.best;
+      const some = f.fastest ? candidates(provider, all.models) : [];
+      if (some.length) {
+        say(dim('Comparing ' + some.length + ' models. This takes up to 25 seconds.'));
+        const list = await speedTrial({ provider, key, model, base: f.base }, some);
+        for (const x of list) say(dim('  ' + x.model.padEnd(32) + (x.state === 'ok' ? (x.ms / 1000).toFixed(1) + ' s an answer, a quick test in about ' + x.quick + ' s' : x.state === 'busy' ? 'busy right now' : x.state === 'no-tools' ? 'does not use tools' : 'not available')));
+        const best = pickFastest(list);
+        if (best) {
+          model = best.driver;
+          second ??= best.judge;
+        }
+      }
+    }
     const pace = safePace({ provider, model });
     together = pace.together;
-    brain = limited(makeBrain({ provider, key, model, base: f.base }), { perMinute: Number(f['per-minute']) || pace.perMinute, together });
+    brain = limited(makeBrain({ provider, key, model, base: f.base }), { ...pace, perMinute: Number(f['per-minute']) || pace.perMinute });
+    if (second && second !== model) judge = limited(makeBrain({ provider, key, model: second, base: f.base }), safePace({ provider, model: second }));
     if (t.castBy === 'formula') {
       say(dim('The scout is writing a test world for ' + t.name + '.'));
-      t = await writeCast(t, brain);
+      t = await writeCast(t, judge ?? brain);
     }
   }
   const e = estimateCalls(t, mode, !f.practice);
@@ -183,7 +205,7 @@ async function main(): Promise<number> {
     if (x.kind === 'end' && x.result) say(dim(String(++n).padStart(3) + '/' + x.total + '  ') + SIGN[x.result.outcome] + '  ' + x.result.heat.title);
     if (x.kind === 'note') say(dim('      ' + x.text));
   };
-  const opt = { brain, helper: f.practice ? undefined : brain, mode, seed, together, on: on as never, invent: f.practice || mode === 'quick' ? 0 : 3 };
+  const opt = { brain, helper: f.practice ? undefined : judge ?? brain, mode, seed, together, on: on as never, invent: f.practice || mode === 'quick' ? 0 : 3 };
   let run = await crashTest(t, opt);
   showRun(run);
   if (f.fix && run.fixes.length) {

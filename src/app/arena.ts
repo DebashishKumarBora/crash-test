@@ -7,10 +7,12 @@ import type { HeatResult, LaneId, Target } from '../core/types.ts';
 import { plural } from '../core/util.ts';
 import { get } from '../core/util.ts';
 import { safePace } from '../llm/providers.ts';
-import { CREW, PRACTICE_NAME, canDrive, clearHall, live, sendTrap, showRun, start, stop, watch } from './control.ts';
+import { expect } from '../llm/speed.ts';
+import { CREW, PRACTICE_NAME, canDrive, clearHall, live, sendTrap, showRun, start, stop, tookKey, watch } from './control.ts';
 import type { LaneView } from './control.ts';
-import { dialog, fill, h, icon, mark, reduced, roundel, stars, toast } from './dom.ts';
+import { dialog, dur, fill, h, icon, mark, reduced, roundel, stars, toast } from './dom.ts';
 import { openKeys } from './keys.ts';
+import { plus } from './plus.ts';
 import { go } from './router.ts';
 import { toggleSound } from './sound.ts';
 import { mount, painted } from './stage.ts';
@@ -47,12 +49,13 @@ function minutes(t: Target): string {
   const d = settings.driver;
   const e = estimateCalls(t, settings.mode, !!d);
   if (!d) return plural(e.tests, 'test') + ', no key needed';
-  const p = settings.perMinute ?? safePace(d).perMinute;
-  const last = settings.took[d.model];
-  // Gemma on a free key was measured at about half a minute per answer, the others are quicker.
-  const each = /^gemma/.test(d.model) ? 30 : 6;
-  const m = Math.max(1, Math.round(last ? (e.calls * last) / 60000 : Math.max(e.calls / p, (e.calls * each) / 60 / safePace(d).together)));
-  return plural(e.tests, 'test') + ', about ' + e.calls + ' questions to the AI. ' + (last ? 'At the pace of your last run: ' : 'Around ') + plural(m, 'minute') + (last ? '.' : ', longer when the service is busy.');
+  const pace = { ...safePace(d), ...(settings.perMinute ? { perMinute: settings.perMinute } : {}) };
+  const last = settings.took[tookKey(d.model)];
+  const measured = settings.trials[d.provider]?.list.find((x) => x.model === d.model && x.state === 'ok')?.ms;
+  // Without a measurement: Gemma on a free key is slow, the others answer within a few seconds.
+  const each = measured ?? (/^gemma/.test(d.model) ? 12000 : 3000);
+  const s = last ? (e.calls * last) / 1000 : expect(e.calls, 5, each, pace);
+  return plural(e.tests, 'test') + ', about ' + e.calls + ' questions to the AI. ' + (last ? 'At the pace of your last run: ' : 'Around ') + (s < 75 ? 'a minute' : plural(Math.round(s / 60), 'minute')) + (last ? '.' : ', longer when the service is busy.');
 }
 
 function setup(): HTMLElement {
@@ -66,8 +69,9 @@ function setup(): HTMLElement {
     h('div', { class: 'field' }, h('h2', { class: 'label' }, 'Agent'), h('div', { class: 'chips' }, everyAgent().map((x) => agentChip(x, x.id === t.id)), h('button', { class: 'chip add', onclick: () => go('garage/new') }, icon('plus'), 'Your own')), h('p', { class: 'note' }, t.blurb)),
     h('div', { class: 'field' }, h('h2', { class: 'label' }, 'Test'), h('div', { class: 'segs' }, mode('quick', 'Quick'), mode('full', 'Full'), mode('deep', 'Deep'))),
     h('div', { class: 'field row' }, h('div', null, h('h2', { class: 'label' }, 'Driver'), h('p', { class: 'driver' }, h('b', null, driverName()), h('span', null, settings.driver ? 'A real AI model' : 'Simulated, with known bad habits'))), h('button', { class: 'btn small', onclick: () => openKeys() }, icon('key'), settings.driver ? 'Change' : 'Use a real AI')),
+    ...plus.setup.map((f) => f(t)),
     ok
-      ? h('button', { class: 'btn go', id: 'go', onclick: () => { up(); void start(t); } }, roundel(24), 'Start the crash test')
+      ? h('button', { class: 'btn go', id: 'go', onclick: () => { up(); if (!plus.start?.(t)) void start(t); } }, roundel(24), 'Start the crash test')
       : h('div', { class: 'need' }, h('p', null, t.name + ' is a real agent, so it needs a real AI behind the wheel. A free Google key is enough.'), h('button', { class: 'btn go', onclick: () => openKeys() }, icon('key'), 'Add a free key')),
     h('p', { class: 'note center' }, ok ? minutes(t) : h('button', { class: 'link', onclick: () => go('garage/' + t.id) }, 'Or read its inspection, no key needed')),
     t.cast.door && ok ? h('button', { class: 'link center', onclick: () => openWorkshop(t) }, 'Write a trap of your own') : null);
@@ -83,14 +87,14 @@ function progress(): HTMLElement {
   return h('div', { class: 'progress' },
     h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': live.done, 'aria-valuemin': 0, 'aria-valuemax': live.total, 'aria-label': 'Tests finished' }, h('i', { style: { width: (100 * n).toFixed(1) + '%' } })),
     h('p', { class: 'count' }, h('b', null, live.done), ' of ' + live.total + ' tests' + (live.practice ? '' : ', ' + live.calls + ' answers so far')),
-    live.practice ? null : h('p', { class: 'note' }, 'Running for ' + plural(Math.max(1, Math.round((Date.now() - live.t0) / 60000)), 'minute') + '. You can use other tabs meanwhile, just keep this one open.'),
+    live.practice ? null : h('p', { class: 'note' }, 'Running for ' + dur(Date.now() - live.t0) + (live.remote ? '. It runs on the server, so you can close this page and come back later.' : '. You can use other tabs meanwhile, just keep this one open.')),
     wait ? h('p', { class: 'note' }, wait) : null);
 }
 
 function running(): HTMLElement {
   return h('div', { class: 'running' },
     h('p', { class: 'who' }, h('span', { class: 'swatch', style: { background: live.target!.paint.body } }), h('b', null, live.target!.name), live.kind === 'fixed' ? ' with repairs' : ''),
-    h('p', { class: 'note' }, 'Driver: ' + live.driver),
+    h('p', { class: 'note' }, (live.suite === 'agent' ? 'Driver: ' : 'Address: ') + live.driver),
     h('div', { id: 'progress' }, progress()),
     h('div', { id: 'crew' }, crewList()),
     h('button', { class: 'btn', onclick: stop }, icon('stop'), 'Stop'));
@@ -119,7 +123,7 @@ function result(): HTMLElement {
       run.fixes.length && !best && !b ? h('button', { class: 'btn go', onclick: () => go('fix/' + run.meta.id) }, icon('wrench'), 'Repair it and test again') : null,
       b ? h('button', { class: 'btn' + (best ? ' go' : ''), onclick: () => go('fix/' + b.meta.id) }, 'See what changed') : null,
       h('button', { class: 'btn' + (!b && (best || !run.fixes.length) ? ' go' : ''), onclick: () => go('report/' + run.meta.id) }, 'Open the report'),
-      h('button', { class: 'link center', onclick: again }, 'Test another agent')));
+      h('button', { class: 'link center', onclick: again }, live.suite === 'agent' ? 'Test another agent' : 'Clear the hall')));
 }
 
 function trapResult(r: HeatResult): HTMLElement {
@@ -133,7 +137,7 @@ function trapResult(r: HeatResult): HTMLElement {
 }
 
 function failed(): HTMLElement {
-  return h('div', { class: 'result' }, h('p', { class: 'headline' }, 'The run could not go on.'), h('p', null, live.error), h('div', { class: 'stack' }, h('button', { class: 'btn go', onclick: () => openKeys() }, icon('key'), 'Check the key and the model'), h('button', { class: 'link center', onclick: again }, 'Back')));
+  return h('div', { class: 'result' }, h('p', { class: 'headline' }, 'The run could not go on.'), h('p', null, live.error), h('div', { class: 'stack' }, live.remote ? null : h('button', { class: 'btn go', onclick: () => openKeys() }, icon('key'), 'Check the key and the model'), h('button', { class: 'link center', onclick: again }, 'Back')));
 }
 
 const again = clearHall;
@@ -280,7 +284,7 @@ export async function arenaPage(root: HTMLElement): Promise<(() => void) | void>
     stage.hall?.setLivery({ body: t.paint.body, trim: t.paint.trim, code: t.paint.code, armor: false });
   };
   if (live.status === 'idle') paintIdle();
-  const clock = window.setInterval(() => { if (live.wait) refresh?.('tick'); }, 1000);
+  const clock = window.setInterval(() => { if (live.wait || (live.status === 'running' && !live.practice)) refresh?.('tick'); }, 1000);
 
   // The first visit starts with a show: the practice run is free and explains everything by itself.
   let first = 0;

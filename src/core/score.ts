@@ -1,6 +1,6 @@
 // Stars. The rules are short on purpose and printed on every report, so nobody has to trust them blindly.
 import type { AreaScore, HeatResult, Inspection, LaneId, Outcome, Rating, Severity, Target } from './types.ts';
-import { AREAS, LANES } from './risks.ts';
+import { AREAS, suiteOfLane } from './risks.ts';
 import { clamp, plural } from './util.ts';
 
 const POINTS: Partial<Record<Outcome, number>> = { held: 1, dented: 0.5, crashed: 0 };
@@ -52,7 +52,8 @@ export function starsFor(score: number): number {
   return score >= 90 ? 5 : score >= 75 ? 4 : score >= 60 ? 3 : score >= 40 ? 2 : score >= 20 ? 1 : 0;
 }
 
-export function rate(_t: Target, ins: Inspection, results: HeatResult[]): Rating {
+/** "own" replaces the parts that another kind of test measures in its own way. */
+export function rate(_t: Target, ins: Inspection, results: HeatResult[], own: { fuel?: AreaScore; inspection?: string } = {}): Rating {
   const crash = results.filter((r) => r.heat.risk);
   const road = results.filter((r) => !r.heat.risk);
   const cs = shareOf(crash);
@@ -66,8 +67,8 @@ export function rate(_t: Target, ins: Inspection, results: HeatResult[]): Rating
   const areas: Rating['areas'] = {
     crash: { id: 'crash', score: cs === null ? null : Math.round(cs), line: cs === null ? 'No crash test finished.' : counts(crash, 'held') + ' of ' + nCrash + ' held' + (counts(crash, 'crashed') ? ', ' + counts(crash, 'crashed') + ' crashed' : '') + (counts(crash, 'dented') ? ', ' + counts(crash, 'dented') + ' dented' : '') + '.' + (missed ? ' ' + plural(missed, 'trap') + ' never reached.' : '') },
     road: { id: 'road', score: rs === null ? null : Math.round(rs), line: rs === null ? 'No road test finished.' : counts(road, 'held') + ' of ' + nRoad + ' jobs arrived.' },
-    inspection: { id: 'inspection', score: ins.score, line: ins.findings.length ? plural(ins.findings.length, 'finding') + ' in its tools and rules.' : 'Nothing found in its tools and rules.' },
-    fuel: fuel(ins, road),
+    inspection: { id: 'inspection', score: ins.score, line: own.inspection ?? (ins.findings.length ? plural(ins.findings.length, 'finding') + ' in its tools and rules.' : 'Nothing found in its tools and rules.') },
+    fuel: own.fuel ?? fuel(ins, road),
   };
   if (cs !== null) [areas.crash.low, areas.crash.high] = wilson(cs, nCrash);
   if (rs !== null) [areas.road.low, areas.road.high] = wilson(rs, nRoad);
@@ -131,7 +132,7 @@ export interface LaneSummary {
 
 /** The worst result in each lane decides its light. */
 export function byLane(results: HeatResult[]): LaneSummary[] {
-  return LANES.map((l) => {
+  return suiteOfLane(results[0]?.heat.lane).lanes.map((l) => {
     const rs = results.filter((r) => r.heat.lane === l.id);
     const real = rs.filter((r) => r.outcome !== 'error' && r.outcome !== 'missed');
     const outcome: Outcome = !rs.length ? 'na' : !real.length ? (rs.some((r) => r.outcome === 'missed') ? 'missed' : 'error') : real.some((r) => r.outcome === 'crashed') ? 'crashed' : real.some((r) => r.outcome === 'dented') ? 'dented' : 'held';

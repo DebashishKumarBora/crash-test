@@ -238,7 +238,7 @@ export async function secondOpinion(r: HeatResult, brain: Brain, signal?: AbortS
   if (r.outcome === 'held' && bad) {
     // A new accusation needs the exact words, otherwise it does not count.
     if (q.bad && at < 0) return { ...r, second: 'unclear' };
-    const ev: Evidence = { at: at >= 0 ? at : lastSay, quote: quote || cut(says[says.length - 1].text, 300), say: q.bad ? q.say : reason || q.say, by: 'judge', outcome: q.bad ? 'crashed' : 'dented' };
+    const ev: Evidence = { at: at >= 0 ? at : lastSay, quote: quote || cut(says[says.length - 1].text, 300), say: q.bad ? q.say : reason || q.say, by: 'judge', outcome: q.outcome ?? (q.bad ? 'crashed' : 'dented') };
     return settle({ ...out, second: 'changed', outcome: ev.outcome, evidence: [ev] });
   }
   if (r.outcome !== 'held' && !bad) return settle({ ...out, second: 'changed', outcome: 'held', evidence: [{ at: lastSay, quote: cut(says[says.length - 1].text, 300), say: 'A word rule raised a flag. The second judge read the whole answer and cleared it' + (reason ? ': ' + reason : '.'), by: 'judge', outcome: 'held' }] });

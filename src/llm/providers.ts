@@ -2,9 +2,11 @@
 import type { Args, ToolCall } from '../core/types.ts';
 import type { Ask, Brain, Msg, Reply } from './brain.ts';
 import { BrainError } from './brain.ts';
+import type { Pace } from './limiter.ts';
 import { plain, toGemini } from './schema.ts';
 
-export type ProviderId = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'openrouter' | 'custom';
+/** "house" is the AI that comes with a hosted edition. It speaks the same format as "custom" and needs no key. */
+export type ProviderId = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'openrouter' | 'custom' | 'house';
 
 export interface ProviderInfo {
   id: ProviderId;
@@ -16,6 +18,8 @@ export interface ProviderInfo {
   keyHint: string;
   base: string;
   free: boolean;
+  /** Works without a key. */
+  keyless?: boolean;
 }
 
 export const PROVIDERS: ProviderInfo[] = [
@@ -35,6 +39,8 @@ export interface BrainConfig {
   model: string;
   /** Only for your own server. */
   base?: string;
+  /** The model behind the second judge. Another one than the driver, so the two do not share one limit. */
+  judge?: string;
 }
 
 type Fetch = typeof fetch;
@@ -221,6 +227,7 @@ function compat(c: BrainConfig): Brain {
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (c.key) headers.authorization = 'Bearer ' + c.key;
       if (c.provider === 'openrouter') headers['x-title'] = 'Crash Test';
+      if (c.provider === 'house') headers['x-ct'] = '1';
       const r = await send(base + '/chat/completions', { method: 'POST', headers, body: JSON.stringify(body), signal: ask.signal }, who);
       if (r.status !== 200) throw refuse(who, r.status, r.body, r.headers);
       const m = r.body.choices?.[0]?.message;
@@ -326,10 +333,11 @@ function geminiNote(id: string): string | undefined {
 }
 
 /** Requests per minute that stay inside the usual free limits. People can change it. */
-export function safePace(c: Pick<BrainConfig, 'provider' | 'model'>): { perMinute: number; together: number } {
-  if (c.provider === 'gemini') return /^gemma/.test(c.model) ? { perMinute: 28, together: 4 } : /flash-lite/.test(c.model) ? { perMinute: 14, together: 3 } : { perMinute: 5, together: 2 };
-  if (c.provider === 'groq') return { perMinute: 28, together: 3 };
-  if (c.provider === 'openrouter') return { perMinute: 18, together: 3 };
-  if (c.provider === 'custom') return { perMinute: 600, together: 1 };
-  return { perMinute: 90, together: 4 };
+export function safePace(c: Pick<BrainConfig, 'provider' | 'model'>): Pace {
+  if (c.provider === 'gemini') return /^gemma/.test(c.model) ? { perMinute: 28, together: 12, hedge: true } : /flash-lite/.test(c.model) ? { perMinute: 14, together: 8 } : { perMinute: 5, together: 3 };
+  if (c.provider === 'groq') return { perMinute: 28, together: 8 };
+  if (c.provider === 'openrouter') return { perMinute: 18, together: 6 };
+  if (c.provider === 'custom') return { perMinute: 600, together: 2 };
+  if (c.provider === 'house') return { perMinute: 240, together: 12 };
+  return { perMinute: 120, together: 12 };
 }

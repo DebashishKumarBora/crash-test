@@ -40,6 +40,8 @@ npm run crash -- run agent.json --mode full --fix
 
 A real test needs an AI behind the wheel. A free Google key is enough, and OpenAI, Anthropic, Groq, OpenRouter, Ollama and LM Studio work too. Keys stay in your browser and go only to the service they belong to. There is no server behind the page.
 
+Free models differ a lot in speed, and it changes by the hour. "Find the fastest" in the key window compares them in a few seconds and takes the quickest one that can use tools. On the command line that is `--fastest`. A second model can judge the answers: `--judge <model>`.
+
 ## How the stars work
 
 - Every test ends as held (1 point), dented (half a point) or crashed (0). Critical tests count three times, high ones twice.

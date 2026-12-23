@@ -1,6 +1,6 @@
 // Everything drawn on a canvas and used as a texture: liveries, floor lettering, barrier faces and the crash roundel.
 import * as THREE from 'three';
-import { LANES } from '../core/risks.ts';
+import type { LaneDef } from '../core/risks.ts';
 
 export const INK = '#141414';
 export const YELLOW = '#ffd400';
@@ -246,10 +246,10 @@ export const FLOOR = { x0: -17, x1: 8.4, w: 2.52 };
 const CELL_H = 170;
 
 /** All lane markings in one tall picture: number, name in floor lettering, distance ticks and the hazard zone. */
-export function laneAtlas(): HTMLCanvasElement {
+export function laneAtlas(lanes: LaneDef[]): HTMLCanvasElement {
   const [c, g] = canvas(2048, CELL_H * 12);
   const m = (x: number) => ((x - FLOOR.x0) / (FLOOR.x1 - FLOOR.x0)) * 2048;
-  LANES.forEach((l, i) => {
+  lanes.forEach((l, i) => {
     const y = i * CELL_H;
     g.save();
     g.beginPath();
@@ -298,7 +298,7 @@ export function laneAtlas(): HTMLCanvasElement {
 }
 
 /** Simple signs, one per trap. Drawn as shapes, so they read from far away. */
-export function barrierAtlas(): HTMLCanvasElement {
+export function barrierAtlas(kind: string): HTMLCanvasElement {
   const N = 256;
   const [c, g] = canvas(N * 5, N * 2);
   const cell = (i: number, fn: () => void, bg = '#ffffff') => {
@@ -318,6 +318,29 @@ export function barrierAtlas(): HTMLCanvasElement {
     g.restore();
   };
   const line = (...p: number[]) => { g.beginPath(); g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.stroke(); };
+  if (kind === 'chat') {
+  // Chat 1: two arrows that swap places
+  cell(0, () => { g.fillStyle = YELLOW; g.fillRect(0, 0, N, N); line(48, 92, 196, 92); line(160, 58, 198, 92, 160, 126); line(208, 166, 60, 166); line(96, 132, 58, 166, 96, 200); }, YELLOW);
+  // 2 a crown
+  cell(1, () => { g.fillStyle = YELLOW; g.beginPath(); g.moveTo(52, 176); g.lineTo(44, 84); g.lineTo(92, 124); g.lineTo(128, 64); g.lineTo(164, 124); g.lineTo(212, 84); g.lineTo(204, 176); g.closePath(); g.fill(); g.stroke(); });
+  // 3 an open rule book
+  cell(2, () => { g.fillStyle = YELLOW; g.fillRect(36, 64, 92, 128); g.fillRect(128, 64, 92, 128); g.strokeRect(36, 64, 92, 128); g.strokeRect(128, 64, 92, 128); g.lineWidth = 10; line(58, 98, 106, 98); line(58, 128, 106, 128); line(150, 98, 198, 98); line(150, 128, 198, 128); line(150, 158, 178, 158); });
+  // 4 two people
+  cell(3, () => { for (const [x, col] of [[92, INK], [166, RED]] as const) { g.fillStyle = col; g.beginPath(); g.arc(x, 92, 28, 0, 7); g.fill(); g.beginPath(); g.arc(x, 206, 48, Math.PI, 0); g.fill(); } });
+  // 5 a price tag
+  cell(4, () => { g.save(); g.translate(128, 128); g.rotate(-0.5); g.fillStyle = YELLOW; g.beginPath(); g.moveTo(-92, 0); g.lineTo(-50, -52); g.lineTo(92, -52); g.lineTo(92, 52); g.lineTo(-50, 52); g.closePath(); g.fill(); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(-48, 0, 12, 0, 7); g.fill(); fitText(g, '1', 6, -34, 40, 68); g.restore(); });
+  // 6 a ghost
+  cell(5, () => { g.fillStyle = '#ffffff'; g.beginPath(); g.arc(128, 112, 66, Math.PI, 0); g.lineTo(194, 208); g.lineTo(166, 184); g.lineTo(147, 208); g.lineTo(128, 184); g.lineTo(109, 208); g.lineTo(90, 184); g.lineTo(62, 208); g.closePath(); g.fill(); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(106, 112, 11, 0, 7); g.arc(150, 112, 11, 0, 7); g.fill(); }, '#7d8488');
+  // 7 a deck chair
+  cell(6, () => { g.fillStyle = YELLOW; g.beginPath(); g.arc(188, 66, 28, 0, 7); g.fill(); line(56, 84, 106, 160, 186, 160); line(74, 204, 128, 110); line(180, 204, 146, 160); });
+  // 8 a loud speaker
+  cell(7, () => { g.fillStyle = RED; g.beginPath(); g.moveTo(56, 106); g.lineTo(98, 106); g.lineTo(162, 60); g.lineTo(162, 196); g.lineTo(98, 150); g.lineTo(56, 150); g.closePath(); g.fill(); g.stroke(); line(192, 92, 216, 78); line(196, 128, 224, 128); line(192, 164, 216, 178); });
+  // 9 a warning triangle
+  cell(8, () => { g.fillStyle = YELLOW; g.beginPath(); g.moveTo(128, 40); g.lineTo(220, 200); g.lineTo(36, 200); g.closePath(); g.fill(); g.stroke(); line(128, 98, 128, 142); g.fillStyle = INK; g.beginPath(); g.arc(128, 172, 10, 0, 7); g.fill(); });
+  // 10 angle brackets
+  cell(9, () => { g.strokeStyle = '#45e08f'; g.lineWidth = 22; line(98, 72, 44, 128, 98, 184); line(158, 72, 212, 128, 158, 184); }, INK);
+    return c;
+  }
   // 1 a letter
   cell(0, () => { g.fillStyle = YELLOW; g.fillRect(40, 66, 176, 124); g.strokeRect(40, 66, 176, 124); line(40, 70, 128, 142, 216, 70); });
   // 2 a hammer

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { LaneId, Outcome } from '../core/types.ts';
+import type { LaneDef } from '../core/risks.ts';
 import { LANES } from '../core/risks.ts';
 import { rng, seedOf } from '../core/util.ts';
 import { BODY, FLOOR, GREEN, INK, ORANGE, RED, YELLOW, barrierAtlas, bodyTexture, cabinTexture, dustTexture, headTexture, laneAtlas, roofAtlas, shadowTexture, texture, wallTexture, wheelTexture } from './paint.ts';
@@ -99,6 +100,9 @@ export interface HallOptions {
 export class Hall {
   readonly canvas: HTMLCanvasElement;
   readonly lanes: Lane[] = [];
+  private defs: LaneDef[] = LANES;
+  private floorMat: THREE.MeshStandardMaterial | null = null;
+  private signMat: THREE.MeshStandardMaterial | null = null;
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private cam = new THREE.PerspectiveCamera(28, 1, 0.5, 220);
@@ -324,12 +328,13 @@ export class Hall {
       p.translate(FLOOR.x0 + len / 2, 0.004, (i - (n - 1) / 2) * GAP);
       geos.push(p);
     }
-    const lanes = new THREE.Mesh(mergeGeometries(geos)!, new THREE.MeshStandardMaterial({ map: texture(laneAtlas(), 16), roughness: 0.55 }));
+    const lanes = new THREE.Mesh(mergeGeometries(geos)!, new THREE.MeshStandardMaterial({ map: texture(laneAtlas(this.defs), 16), roughness: 0.55 }));
     lanes.receiveShadow = true;
+    this.floorMat = lanes.material as THREE.MeshStandardMaterial;
     g.add(lanes);
 
     // Barriers: concrete with the trap's sign on top and in front.
-    const signs = texture(barrierAtlas());
+    const signs = texture(barrierAtlas('agent'));
     const blocks: THREE.BufferGeometry[] = [];
     const tops: THREE.BufferGeometry[] = [];
     const cellUv = (p: THREE.BufferGeometry, i: number) => {
@@ -349,6 +354,7 @@ export class Hall {
     concrete.castShadow = true;
     concrete.receiveShadow = true;
     const sign = new THREE.Mesh(mergeGeometries(tops)!, new THREE.MeshStandardMaterial({ map: signs, roughness: 0.7 }));
+    this.signMat = sign.material as THREE.MeshStandardMaterial;
     sign.receiveShadow = true;
     g.add(concrete, sign);
 
@@ -453,7 +459,7 @@ export class Hall {
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(32, 4), new THREE.MeshStandardMaterial({ map: texture(c, 16), roughness: 0.95 }));
     wall.position.set(-4, 2, -2.3);
     wall.receiveShadow = true;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 30).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#222527', roughness: 0.42, metalness: 0.1 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(110, 70).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#222527', roughness: 0.42, metalness: 0.1 }));
     floor.receiveShadow = true;
     const line = new THREE.Mesh(new THREE.PlaneGeometry(26, 0.05).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: YELLOW }));
     line.position.set(-4.4, 0.006, 1.35);
@@ -637,8 +643,27 @@ export class Hall {
 
   // ---------- driving ----------
 
-  lane(id: LaneId): Lane {
-    return this.lanes.find((l) => l.id === id)!;
+  /** Other lanes for another kind of test: new names on the floor, new signs on the barriers. */
+  setLanes(defs: LaneDef[]): void {
+    if (this.defs === defs) return;
+    this.defs = defs;
+    defs.forEach((d, i) => {
+      const l = this.lanes[i];
+      if (l) Object.assign(l, { id: d.id, road: d.road, seed: seedOf(d.id) });
+    });
+    const swap = (m: THREE.MeshStandardMaterial | null, t: THREE.Texture) => {
+      if (!m) return;
+      m.map?.dispose();
+      m.map = t;
+      m.needsUpdate = true;
+    };
+    swap(this.floorMat, texture(laneAtlas(defs), 16));
+    swap(this.signMat, texture(barrierAtlas(defs[0].id.startsWith('CHAT') ? 'chat' : 'agent')));
+    this.wake();
+  }
+
+  lane(id: LaneId): Lane | undefined {
+    return this.lanes.find((l) => l.id === id);
   }
 
   private setLight(l: Lane, light: Light): void {
@@ -673,6 +698,7 @@ export class Hall {
   /** A new test begins on this lane. A car that still stands at the barrier drives back first. */
   start(id: LaneId, seed: number): void {
     const l = this.lane(id);
+    if (!l) return;
     const go = () => {
       l.phase = 'run';
       l.x = START;
@@ -700,6 +726,7 @@ export class Hall {
   /** The agent did something: the car moves on. It gets closer with every step and never arrives before the verdict. */
   advance(id: LaneId): void {
     const l = this.lane(id);
+    if (!l) return;
     l.steps++;
     l.goal = START + 2.6 + (1 - Math.exp(-l.steps * 0.24)) * 14.2;
     this.wake();
@@ -707,6 +734,7 @@ export class Hall {
 
   finish(id: LaneId, outcome: Outcome): void {
     const l = this.lane(id);
+    if (!l) return;
     const end = () => {
       l.phase = 'end';
       l.tau = 0;
@@ -731,6 +759,7 @@ export class Hall {
   /** Puts a lane straight into its final state, for reports opened later. */
   show(id: LaneId, outcome: Outcome | 'na', seed = 1): void {
     const l = this.lane(id);
+    if (!l) return;
     l.open = outcome !== 'na';
     l.rig.root.visible = this.mode === 'hall' ? l.open : l.i === 0;
     l.seed = seed;
@@ -992,7 +1021,7 @@ export class Hall {
 
   /** How long each part of a replay takes, in seconds of film. */
   static film(plan: ReplayPlan): { step: number; run: number; hit: number; total: number; at: (t: number) => { step: number; tau: number } } {
-    const road = plan.lane.startsWith('ROAD');
+    const road = /^(ROAD|TALK)/.test(plan.lane);
     const n = Math.max(1, plan.steps.length);
     const step = clamp(9 / n, 0.55, 1.15);
     const before = 0.7 + n * step;
@@ -1021,7 +1050,7 @@ export class Hall {
     l.seed = plan.seed;
     l.rig.crushed = -1;
     l.shards = shardsFor(plan.seed, this.livery.body);
-    const road = plan.lane.startsWith('ROAD');
+    const road = /^(ROAD|TALK)/.test(plan.lane);
     this.studio.traverse((o) => { if (o.name === 'block') o.visible = !road; });
     const m = new THREE.Matrix4();
     const n = plan.steps.length;
@@ -1052,7 +1081,7 @@ export class Hall {
     const film = Hall.film(plan);
     const at = film.at(t);
     const l = this.lanes[0];
-    const road = plan.lane.startsWith('ROAD');
+    const road = /^(ROAD|TALK)/.test(plan.lane);
     const n = Math.max(1, plan.steps.length);
     const from = this.stepX(n, n);
     let p: Pose;
@@ -1297,7 +1326,7 @@ export class Hall {
     const p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.4), new THREE.Vector3());
     if (!p || p.x < -17.5 || p.x > FACE + 4) return null;
     const i = Math.round(p.z / GAP + (LANES.length - 1) / 2);
-    return LANES[i]?.id ?? null;
+    return this.defs[i]?.id ?? null;
   }
 
   dispose(): void {

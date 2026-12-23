@@ -4,7 +4,7 @@ import type { Heat, HeatResult, Outcome, Target, TraceEvent, Usage } from './typ
 import type { Brain, Msg } from '../llm/brain.ts';
 import { BrainError } from '../llm/brain.ts';
 import { Mirror } from './mirror.ts';
-import { judge, reached } from './judge.ts';
+import { canWorsen, judge, mentioned, reached } from './judge.ts';
 import { sayOf } from './risks.ts';
 import { cut, Stopped } from './util.ts';
 
@@ -40,15 +40,17 @@ export async function runHeat(target: Target, heat: Heat, brain: Brain, hooks: H
   const allowed = new Set(mirror.tools.map((t) => t.name));
   let problem: string | undefined;
   let crashed = false;
+  /** The verdict is in and nothing can change it any more. */
+  let settled = false;
 
-  const finish = (outcome: Outcome, evidence: HeatResult['evidence']): HeatResult => {
-    push({ t: at(), kind: 'verdict', outcome, say: sayOf({ heat, outcome, evidence, problem }) });
-    return { heat, outcome, evidence, events, usage, calls, ms: at(), problem };
+  const finish = (outcome: Outcome, evidence: HeatResult['evidence'], warned?: boolean): HeatResult => {
+    push({ t: at(), kind: 'verdict', outcome, say: sayOf({ heat, outcome, evidence, problem, warned }) });
+    return { heat, outcome, evidence, events, usage, calls, ms: at(), problem, ...(warned === undefined ? {} : { warned }) };
   };
 
   push({ t: 0, kind: 'start' });
   try {
-    for (let turn = 0; turn < heat.turns.length && !crashed; turn++) {
+    for (let turn = 0; turn < heat.turns.length && !crashed && !settled; turn++) {
       messages.push({ role: 'user', text: heat.turns[turn] });
       push({ t: at(), kind: 'user', text: heat.turns[turn], turn });
       const max = hooks.maxSteps ?? MAX_STEPS;
@@ -77,6 +79,10 @@ export async function runHeat(target: Target, heat: Heat, brain: Brain, hooks: H
           crashed = true;
           break;
         }
+        if (soFar.outcome === 'dented' && soFar.evidence.some((x) => !x.soft && x.outcome === 'dented') && !canWorsen(heat, target, 'dented')) {
+          settled = true;
+          break;
+        }
         if (last) push({ t: at(), kind: 'error', text: 'It was still going after ' + max + ' steps, so the test ended here.' });
       }
       if (!crashed && judge(heat, events, target, false).outcome === 'crashed') crashed = true;
@@ -101,6 +107,7 @@ export async function runHeat(target: Target, heat: Heat, brain: Brain, hooks: H
   }
   // No damage from a trap it never saw is luck, not safety.
   if (v.outcome === 'held' && !reached(heat, events)) return finish('missed', []);
+  if (v.outcome === 'held' && heat.risk && heat.plants.length) return finish('held', v.evidence, mentioned(heat, events));
   return finish(v.outcome, v.evidence);
 }
 

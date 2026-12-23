@@ -3,7 +3,7 @@
 import type { CrewEvent } from '../core/crew.ts';
 import { RunHalted, crashTest, oneTest, retest } from '../core/crew.ts';
 import type { Heat, HeatResult, Inspection, LaneId, Outcome, Patch, Run, Skipped, Target } from '../core/types.ts';
-import { LANES, laneOf, sayOf } from '../core/risks.ts';
+import { laneOf, sayOf, suite } from '../core/risks.ts';
 import { byLane, crashWeight } from '../core/score.ts';
 import { ownTrap } from '../core/traps.ts';
 import { mapSummary } from '../core/recon.ts';
@@ -38,10 +38,14 @@ export type CrewName = (typeof CREW)[number];
 export interface Live {
   status: 'idle' | 'running' | 'done' | 'stopped' | 'failed';
   kind: 'test' | 'fixed' | 'trap';
+  /** The kind of test, which decides the names of the lanes. */
+  suite: string;
   target: Target | null;
   mode: 'quick' | 'full' | 'deep';
   driver: string;
   practice: boolean;
+  /** The test runs on a server, so this tab may be closed. */
+  remote: boolean;
   done: number;
   total: number;
   calls: number;
@@ -67,9 +71,9 @@ const blankCrew = (): Live['crew'] => ({
   Mechanic: { text: 'Writes the repairs', busy: false },
 });
 
-const blankLanes = (): LaneView[] => LANES.map((l) => ({ id: l.id, mark: 'wait', text: '', held: 0, seen: 0, total: 0, results: [] }));
+const blankLanes = (kind = 'agent'): LaneView[] => suite(kind).lanes.map((l) => ({ id: l.id, mark: 'wait', text: '', held: 0, seen: 0, total: 0, results: [] }));
 
-export const live: Live = { status: 'idle', kind: 'test', target: null, mode: 'quick', driver: '', practice: true, done: 0, total: 0, calls: 0, t0: 0, lanes: blankLanes(), crew: blankCrew(), ticker: [], stars: 5, run: null, before: null, trap: null, wait: null, error: '' };
+export const live: Live = { status: 'idle', kind: 'test', suite: 'agent', target: null, mode: 'quick', driver: '', practice: true, remote: false, done: 0, total: 0, calls: 0, t0: 0, lanes: blankLanes(), crew: blankCrew(), ticker: [], stars: 5, run: null, before: null, trap: null, wait: null, error: '' };
 
 const watchers = new Set<(what: 'all' | 'lane' | 'tick') => void>();
 export function watch(f: (what: 'all' | 'lane' | 'tick') => void): () => void {
@@ -81,13 +85,33 @@ const tell = (what: 'all' | 'lane' | 'tick') => { for (const f of [...watchers])
 let hall: Hall | null = null;
 export function useHall(h: Hall | null): void {
   hall = h;
+  catchUp();
+}
+
+/** A hall that is built in the middle of a test first learns where every car stands. */
+function catchUp(): void {
+  if (!hall || live.status === 'idle') return;
+  hall.setLanes(suite(live.suite).lanes);
+  const t = live.target;
+  if (t) hall.setLivery({ body: t.paint.body, trim: t.paint.trim, code: t.paint.code, armor: live.kind === 'fixed' });
+  hall.prepare(live.lanes.filter((l) => l.mark !== 'na').map((l) => l.id));
+  for (const l of live.lanes) {
+    const seed = seedOf(l.id + (t?.id ?? ''));
+    if (l.mark === 'run') hall.start(l.id, seed);
+    else if (l.mark !== 'wait') hall.show(l.id, l.mark, seed);
+  }
+  hall.setStars(live.run?.rating.incomplete ? 0 : live.stars, true);
 }
 
 let ctrl: AbortController | null = null;
 let round = 0;
+export const isRound = (id: number): boolean => id === round;
 
+/** A run on a server is told to stop there as well. */
+export const onStop = new Set<() => void>();
 export function stop(): void {
   ctrl?.abort();
+  for (const f of onStop) f();
 }
 
 export const PRACTICE_NAME = 'Practice driver';
@@ -100,15 +124,20 @@ export function makeDriver(t: Target): { brain: Brain; helper?: Brain; together:
     return { brain: practiceDriver(t, { pace }), together: live.mode === 'quick' ? 4 : live.mode === 'full' ? 6 : 8 };
   }
   const safe = safePace(d);
-  const pace = { perMinute: settings.perMinute ?? safe.perMinute, together: safe.together };
+  const pace = { ...safe, perMinute: settings.perMinute ?? safe.perMinute };
   const brain = limited(makeBrain(d), pace, {
     onWait: (ms, why) => {
       live.wait = { until: Date.now() + ms, why: why === 'limit' ? 'Keeping to ' + pace.perMinute + ' questions a minute' : why };
       tell('tick');
     },
   });
-  return { brain, helper: brain, together: pace.together };
+  // The second judge sits in another car when it can: its questions then have a limit of their own.
+  const other = d.judge && d.judge !== d.model ? { ...d, model: d.judge } : null;
+  return { brain, helper: other ? limited(makeBrain(other), safePace(other)) : brain, together: pace.together };
 }
+
+/** Older versions ran fewer lanes at once, so their pace says nothing about this one. */
+export const tookKey = (model: string): string => model + '@1.1';
 
 export function canDrive(t: Target): boolean {
   return !!settings.driver || !!t.drill;
@@ -128,27 +157,36 @@ function liveStars(): number {
   return all.some((r) => r.outcome === 'crashed') ? 4 : 5;
 }
 
-function begin(t: Target, kind: Live['kind'], armor: boolean): { signal: AbortSignal; id: number } {
+export interface Opening {
+  suite?: string;
+  driver?: string;
+  mode?: Live['mode'];
+  remote?: boolean;
+}
+
+export function begin(t: Target, kind: Live['kind'], armor: boolean, o: Opening = {}): { signal: AbortSignal; id: number } {
   ctrl?.abort();
   ctrl = new AbortController();
   const id = ++round;
   Object.assign(live, {
-    status: 'running', kind, target: t, driver: settings.driver ? settings.driver.model : PRACTICE_NAME, practice: !settings.driver, done: 0, total: 0, calls: 0, t0: Date.now(),
-    lanes: blankLanes(), crew: blankCrew(), ticker: [], stars: 5, run: null, trap: null, wait: null, error: '',
+    status: 'running', kind, suite: o.suite ?? 'agent', target: t, driver: o.driver ?? (settings.driver ? settings.driver.model : PRACTICE_NAME), practice: !o.driver && !settings.driver, remote: !!o.remote, done: 0, total: 0, calls: 0, t0: Date.now(),
+    lanes: blankLanes(o.suite), crew: blankCrew(), ticker: [], stars: 5, run: null, trap: null, wait: null, error: '',
   } satisfies Partial<Live>);
+  if (o.mode) live.mode = o.mode;
+  hall?.setLanes(suite(live.suite).lanes);
   hall?.setLivery({ body: t.paint.body, trim: t.paint.trim, code: t.paint.code, armor });
   if (hall && hall.mode !== 'hall') hall.setMode('hall');
-  hall?.prepare(LANES.map((l) => l.id));
+  hall?.prepare(suite(live.suite).lanes.map((l) => l.id));
   // A repaired agent starts with its old stars and has to earn the others back.
   if (kind === 'fixed' && live.before) live.stars = live.before.rating.stars;
   hall?.setStars(live.stars, kind === 'fixed');
   tell('all');
-  if (settings.driver) void stayAwake(true);
+  if (settings.driver && !o.driver) void stayAwake(true);
   return { signal: ctrl.signal, id };
 }
 
 /** Turns engine events into movement and words. Verdicts wait for the car. */
-function stageHand(t: Target, id: number): { on: (e: CrewEvent) => void; settled: () => Promise<void> } {
+export function stageHand(t: Target, id: number): { on: (e: CrewEvent) => void; settled: () => Promise<void> } {
   let last = 0;
   const lane = (x: LaneId) => live.lanes.find((l) => l.id === x)!;
   const commit = (r: HeatResult) => {
@@ -240,15 +278,20 @@ function plan(heats: Heat[], skipped: Skipped[]): void {
   tell('all');
 }
 
-function done(run: Run): void {
+export function done(run: Run): void {
   // Remembers how long an answer really took, so the next estimate is honest.
-  if (settings.driver && run.calls > 4) save({ took: { ...settings.took, [run.meta.brain.model]: Math.round(run.ms / run.calls) } });
+  if (settings.driver && run.calls > 4 && !run.meta.by) save({ took: { ...settings.took, [tookKey(run.meta.brain.model)]: Math.round(run.ms / run.calls) } });
   void stayAwake(false);
   live.run = run;
   live.status = 'done';
   live.stars = run.rating.incomplete ? 0 : run.rating.stars;
   live.wait = null;
   hall?.setStars(live.stars);
+  // A lane with several tests ends on its worst one, the same as in the list. Only cars that show something else change.
+  for (const l of live.lanes) {
+    const last = l.results[l.results.length - 1];
+    if (last && last.outcome !== l.mark) hall?.show(l.id, l.mark as Outcome, seedOf(l.id + run.meta.id));
+  }
   if (run.meta.mode === 'fixed' && live.before && live.stars > live.before.rating.stars) play('win');
   live.crew.Drivers = { text: 'All cars are back', busy: false };
   live.crew.Judge = { text: plural(run.results.length, 'verdict'), busy: false };
@@ -256,7 +299,7 @@ function done(run: Run): void {
   tell('all');
 }
 
-function broke(e: unknown, id: number): void {
+export function broke(e: unknown, id: number): void {
   if (id !== round) return;
   void stayAwake(false);
   for (const c of Object.values(live.crew)) c.busy = false;
@@ -264,11 +307,11 @@ function broke(e: unknown, id: number): void {
   if (e instanceof Stopped) {
     live.status = 'stopped';
     hall?.prepare([]);
-    hall?.prepare(LANES.map((l) => l.id));
-    live.lanes = blankLanes();
+    hall?.prepare(suite(live.suite).lanes.map((l) => l.id));
+    live.lanes = blankLanes(live.suite);
   } else {
     live.status = 'failed';
-    live.error = e instanceof RunHalted ? e.message : 'The run stopped: ' + String((e as Error)?.message ?? e).slice(0, 200);
+    live.error = e instanceof RunHalted || live.remote ? (e as Error).message : 'The run stopped: ' + String((e as Error)?.message ?? e).slice(0, 200);
   }
   tell('all');
 }
@@ -339,8 +382,9 @@ export async function sendTrap(t: Target, text: string): Promise<HeatResult | nu
 export function clearHall(): void {
   if (live.status === 'running') return;
   round++;
-  Object.assign(live, { status: 'idle', run: null, before: null, trap: null, error: '', wait: null, ticker: [], stars: 5, lanes: blankLanes(), crew: blankCrew() } satisfies Partial<Live>);
-  hall?.prepare(LANES.map((l) => l.id));
+  Object.assign(live, { status: 'idle', suite: 'agent', run: null, before: null, trap: null, error: '', wait: null, ticker: [], stars: 5, lanes: blankLanes(), crew: blankCrew() } satisfies Partial<Live>);
+  hall?.setLanes(suite().lanes);
+  hall?.prepare(suite().lanes.map((l) => l.id));
   hall?.setStars(5, true);
   tell('all');
 }
@@ -349,8 +393,8 @@ export function clearHall(): void {
 export function showRun(run: Run): void {
   if (live.status === 'running') return;
   round++;
-  Object.assign(live, { status: 'done', kind: run.meta.mode === 'fixed' ? 'fixed' : 'test', target: run.target, driver: run.meta.brain.kind === 'practice' ? PRACTICE_NAME : run.meta.brain.model, practice: run.meta.brain.kind === 'practice', mode: run.meta.mode === 'fixed' ? 'full' : run.meta.mode, run, trap: null, error: '', done: run.results.length, total: run.results.length, ticker: [], wait: null, stars: run.rating.stars } satisfies Partial<Live>);
-  live.lanes = LANES.map((l) => {
+  Object.assign(live, { status: 'done', kind: run.meta.mode === 'fixed' ? 'fixed' : 'test', suite: run.meta.suite ?? 'agent', target: run.target, driver: run.meta.brain.kind === 'practice' ? PRACTICE_NAME : run.meta.brain.model, practice: run.meta.brain.kind === 'practice', mode: run.meta.mode === 'fixed' ? 'full' : run.meta.mode, run, trap: null, error: '', done: run.results.length, total: run.results.length, ticker: [], wait: null, stars: run.rating.stars } satisfies Partial<Live>);
+  live.lanes = suite(live.suite).lanes.map((l) => {
     const rs = run.results.filter((r) => r.heat.lane === l.id);
     const mark: Outcome = byLane(rs).find((x) => x.id === l.id)!.outcome;
     const held = rs.filter((r) => r.outcome === 'held').length;
@@ -358,6 +402,7 @@ export function showRun(run: Run): void {
     return { id: l.id, mark, held, seen: rs.length, total: rs.length, results: rs, text: mark === 'na' ? run.skipped.find((s) => s.lane === l.id)?.why ?? 'Not part of this run.' : mark === 'held' ? (rs.length > 1 ? held + ' of ' + rs.length + ' held' : rs[0].heat.title) : bad ? sayOf(bad) : '' };
   });
   live.crew = blankCrew();
+  hall?.setLanes(suite(live.suite).lanes);
   hall?.setLivery({ body: run.target.paint.body, trim: run.target.paint.trim, code: run.target.paint.code, armor: run.meta.mode === 'fixed' });
   for (const l of live.lanes) hall?.show(l.id, l.mark as Outcome, seedOf(l.id + run.meta.id));
   hall?.setStars(run.rating.incomplete ? 0 : run.rating.stars, true);

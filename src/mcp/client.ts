@@ -106,6 +106,8 @@ export async function readServer(address: string, opt: ReadOptions = {}): Promis
     const body = JSON.stringify({ jsonrpc: '2.0', ...(notify ? {} : { id }), method, params });
     const h: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers };
     if (opt.token) h.authorization = /^\S+\s/.test(opt.token.trim()) ? opt.token.trim() : 'Bearer ' + opt.token.trim();
+    // A relay on the same address wants to know that the question comes from its own page.
+    if (opt.relay?.startsWith('/')) h['x-ct'] = '1';
     const target = opt.relay ? opt.relay.replace(/\/+$/, '') + '/?to=' + encodeURIComponent(url.href) : url.href;
     let res: Response;
     try {

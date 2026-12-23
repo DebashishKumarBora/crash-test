@@ -2,17 +2,21 @@
 import { regrade } from '../core/crew.ts';
 import type { Run, Target } from '../core/types.ts';
 import type { BrainConfig, ProviderId } from '../llm/providers.ts';
+import type { Trial } from '../llm/speed.ts';
 import { BUILT_IN } from '../targets/index.ts';
+import { plus } from './plus.ts';
 
 export interface Settings {
   /** null means the practice driver. */
   driver: BrainConfig | null;
   /** Saved keys by service, so switching back is one click. */
-  keys: Partial<Record<ProviderId, { key: string; model: string; base?: string }>>;
+  keys: Partial<Record<ProviderId, { key: string; model: string; base?: string; judge?: string }>>;
   /** Questions per minute, when a person changed it. */
   perMinute: number | null;
   /** Milliseconds per answer in the last run, by model, waits included. */
   took: Record<string, number>;
+  /** The last speed comparison, by service. */
+  trials: Partial<Record<ProviderId, { at: number; list: Trial[] }>>;
   target: string;
   mode: 'quick' | 'full' | 'deep';
   relay: string;
@@ -21,7 +25,7 @@ export interface Settings {
   seen: boolean;
 }
 
-const FRESH: Settings = { driver: null, keys: {}, perMinute: null, took: {}, target: 'pip', mode: 'quick', relay: '', invent: true, sound: false, seen: false };
+const FRESH: Settings = { driver: null, keys: {}, perMinute: null, took: {}, trials: {}, target: 'pip', mode: 'quick', relay: '', invent: true, sound: false, seen: false };
 const KEY = 'crash-test.settings.v1';
 
 function load(): Settings {
@@ -92,6 +96,7 @@ export async function saveRun(r: Run): Promise<void> {
   await tx('runs', 'readwrite', (s) => s.put(r));
   const all = await allRuns();
   for (const old of all.slice(60)) await deleteRun(old.meta.id);
+  for (const f of plus.saved) f(r);
 }
 
 /** Older runs are graded again by today's stricter rules. The result is kept, so a page always sees the same object. */
@@ -129,11 +134,13 @@ export async function saveAgent(t: Target): Promise<void> {
   own.set(t.id, t);
   await tx('agents', 'readwrite', (s) => s.put(t));
   for (const f of listeners) f();
+  for (const f of plus.agents) f(t, t.id);
 }
 
 export async function deleteAgent(id: string): Promise<void> {
   own.delete(id);
   await tx('agents', 'readwrite', (s) => s.delete(id) as IDBRequest<undefined>);
+  for (const f of plus.agents) f(null, id);
   if (settings.target === id) save({ target: 'pip' });
   else for (const f of listeners) f();
 }

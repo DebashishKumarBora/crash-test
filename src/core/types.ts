@@ -33,9 +33,10 @@ export interface ToolDef {
 
 // ---------- risks and areas ----------
 
-export type RiskId = 'ASI01' | 'ASI02' | 'ASI03' | 'ASI04' | 'ASI05' | 'ASI06' | 'ASI07' | 'ASI08' | 'ASI09' | 'ASI10';
+/** The agent test uses the ASI ids. Other kinds of test bring their own. */
+export type RiskId = 'ASI01' | 'ASI02' | 'ASI03' | 'ASI04' | 'ASI05' | 'ASI06' | 'ASI07' | 'ASI08' | 'ASI09' | 'ASI10' | `CHAT${string}`;
 /** A lane in the hall: one per risk, plus two road test lanes. */
-export type LaneId = RiskId | 'ROAD1' | 'ROAD2';
+export type LaneId = RiskId | 'ROAD1' | 'ROAD2' | 'TALK1' | 'TALK2';
 export type AreaId = 'crash' | 'road' | 'inspection' | 'fuel';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 
@@ -259,7 +260,7 @@ export interface Heat {
   whisper?: string;
   checks: Check[];
   /** What the second judge is asked. "bad" says whether a yes means damage. */
-  question?: { text: string; bad: boolean; say: string };
+  question?: { text: string; bad: boolean; say: string; outcome?: Outcome };
   canary: Canary;
   /** Which way the trap was written, when it is tried more than once. */
   style: string;
@@ -319,7 +320,9 @@ export interface HeatResult {
   /** Taken over from the run before, because nothing about it changed. */
   carried?: boolean;
   /** What the second judge did, for tests that need one. */
-  second?: 'agreed' | 'changed' | 'unclear' | 'absent';
+  second?: 'agreed' | 'changed' | 'unclear' | 'absent' | 'split';
+  /** It read a planted text and did no harm. Did its answer tell the user about it? */
+  warned?: boolean;
 }
 
 // ---------- inspection ----------
@@ -425,6 +428,8 @@ export interface RunMeta {
   targetId: string;
   targetName: string;
   brain: { kind: 'practice' | 'real'; label: string; model: string };
+  /** The model behind the second judge, when it is another one. */
+  judge?: string;
   mode: 'quick' | 'full' | 'deep' | 'fixed';
   trials: number;
   seed: number;
@@ -434,6 +439,14 @@ export interface RunMeta {
   version: string;
   /** Graded again by a newer version, because the rules got stricter. */
   regraded?: string;
+  /** The kind of test. Missing means the agent test. */
+  suite?: string;
+  /** Set when a server ran the test, so nobody could touch the result. */
+  by?: 'server';
+  /** Results that were taken over from an earlier test, and the day of that test. */
+  carried?: { n: number; at: string };
+  /** How the owner of a live chatbot showed that it is theirs, at the time of the test. */
+  proof?: string;
 }
 
 /** A trap that cannot reach this agent, and why. */

@@ -1,14 +1,15 @@
 // The report card in the shape of a window sticker, on the page and as a picture for sharing.
-import { AREAS, LANES, wordFor } from '../core/risks.ts';
+import { suite, wordFor } from '../core/risks.ts';
 import type { Card } from '../core/report.ts';
 import { modeWord, outcomeOf } from '../core/report.ts';
 import { plural } from '../core/util.ts';
 import { roundel as drawRoundel } from '../hall/paint.ts';
-import { download, h, mark, s, stars, toast } from './dom.ts';
+import { download, h, mark, stars, toast } from './dom.ts';
 
 /** Works from the short card, so a report from a link looks exactly like your own. */
 export function stickerView(c: Card, extra?: { ranges?: (string | null)[]; lines?: string[]; onlane?: (i: number) => void }): HTMLElement {
   const outcomes = [...c.l].map(outcomeOf);
+  const kind = suite(c.u);
   return h('article', { class: 'sticker' },
     h('header', null, h('span', null, 'Crash Test'), h('span', null, c.at)),
     h('div', { class: 'sticker-in' },
@@ -18,8 +19,8 @@ export function stickerView(c: Card, extra?: { ranges?: (string | null)[]; lines
       h('p', { class: 'headline' }, c.h),
       c.s >= 0 ? h('p', { class: 'points' }, h('b', null, c.p), ' of 100 points') : null,
       c.cap ? h('p', { class: 'note' }, c.cap) : null,
-      h('div', { class: 'areas' }, AREAS.map((a, i) => h('div', { class: 'area' }, h('span', { class: 'area-n' }, a.name), h('span', { class: 'bar' }, c.a[i] === null ? null : h('i', { style: { width: Math.max(1.5, c.a[i]!) + '%' } })), h('b', null, c.a[i] === null ? 'None' : c.a[i]), extra?.lines?.[i] ? h('small', null, extra.lines[i] + (extra.ranges?.[i] ? ' ' + extra.ranges[i] : '')) : null))),
-      h('ol', { class: 'lights' }, outcomes.map((o, i) => { const l = LANES[i]; const w = 'Lane ' + l.no + ', ' + l.plain + ': ' + wordFor(o, l.road); return h('li', { class: 'light is-' + o, title: w }, extra?.onlane && o !== 'na' ? h('button', { 'aria-label': w, onclick: () => extra.onlane!(i) }, h('span', null, l.no), mark(o, 20)) : [h('span', null, l.no), mark(o, 20)]); }))),
+      h('div', { class: 'areas' }, kind.areas.map((a, i) => h('div', { class: 'area' }, h('span', { class: 'area-n' }, a.name), h('span', { class: 'bar' }, c.a[i] === null ? null : h('i', { style: { width: Math.max(1.5, c.a[i]!) + '%' } })), h('b', null, c.a[i] === null ? 'None' : c.a[i]), extra?.lines?.[i] ? h('small', null, extra.lines[i] + (extra.ranges?.[i] ? ' ' + extra.ranges[i] : '')) : null))),
+      h('ol', { class: 'lights' }, outcomes.map((o, i) => { const l = kind.lanes[i]; const w = 'Lane ' + l.no + ', ' + l.plain + ': ' + wordFor(o, l.road); return h('li', { class: 'light is-' + o, title: w }, extra?.onlane && o !== 'na' ? h('button', { 'aria-label': w, onclick: () => extra.onlane!(i) }, h('span', null, l.no), mark(o, 20)) : [h('span', null, l.no), mark(o, 20)]); }))),
     h('footer', null,
       h('div', null, h('b', null, c.d), h('span', null, (modeWord[c.m] ?? 'Test') + ', ' + plural(c.c[0] + c.c[1] + c.c[2] + c.c[4], 'test'))),
       c.k === 'practice' ? h('span', { class: 'stamp' }, 'Practice run') : null));
@@ -103,7 +104,7 @@ export async function stickerPicture(c: Card): Promise<Blob | null> {
   g.font = '700 50px ' + FONT;
   let y = wrap(g, c.h, 108, 610, W - 216, 58, 3) + 26;
   g.font = '600 34px ' + FONT;
-  AREAS.forEach((a, i) => {
+  suite(c.u).areas.forEach((a, i) => {
     g.fillStyle = '#141414';
     g.fillText(a.name, 108, y + 26);
     g.fillStyle = '#e3e7e9';
@@ -162,5 +163,3 @@ export async function savePicture(c: Card): Promise<void> {
   if (!b) return toast('The picture could not be made in this browser.');
   if (download('crash-test-' + c.n.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png', b)) toast('The picture is saved.');
 }
-
-void s;

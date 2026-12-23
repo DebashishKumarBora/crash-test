@@ -1,23 +1,25 @@
 // The report: the sticker on the left, the proof on the right.
-import { AREAS, LANES, laneOf, riskOf, sayOf, wordFor } from '../core/risks.ts';
+import { laneOf, sayOf, suite, wordFor } from '../core/risks.ts';
 import { badgeSvg, byDamage, openCard, packCard, toCard, toMarkdown } from '../core/report.ts';
 import type { Card } from '../core/report.ts';
 import { STAR_RULES, byLane } from '../core/score.ts';
 import type { HeatResult, Outcome, Run } from '../core/types.ts';
-import { plural } from '../core/util.ts';
+import { dayOf, plural } from '../core/util.ts';
 import { openLane, plate } from './arena.ts';
 import { live, showRun } from './control.ts';
 import { copy, dialog, download, dur, fill, h, icon, mark, preview, toast, when } from './dom.ts';
 import { inspectionView } from './inspection.ts';
+import { plus } from './plus.ts';
 import { go } from './router.ts';
 import { getRun } from './state.ts';
 import { savePicture, stickerView } from './sticker.ts';
 
-const file = (run: Run) => 'crash-test-' + run.meta.targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + run.meta.at.slice(0, 10);
+const file = (run: Run) => 'crash-test-' + run.meta.targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-' + dayOf(run.meta.at);
 
 /** What the second judge did, for the tests that hang on words. */
 function secondWord(r: HeatResult): string {
-  if (r.evidence[0]?.by === 'judge') return 'Decided by the second judge';
+  if (r.second === 'split') return 'Two judges read it and only one saw a fault, so it counts as a dent';
+  if (r.evidence[0]?.by === 'judge') return r.heat.lane.startsWith('CHAT') && r.outcome === 'crashed' ? 'Two judges read it and agreed' : 'Decided by the second judge';
   return r.second === 'agreed' ? 'A second judge read it and agreed' : r.second === 'absent' ? 'The second judge was not available, so this rests on the word rules' : '';
 }
 
@@ -31,7 +33,7 @@ export function heatRow(run: Run, r: HeatResult): HTMLElement {
     h('div', { class: 'row gap' }, h('button', { class: 'btn small', onclick: () => go('replay/' + run.meta.id + '/' + run.results.indexOf(r)) }, icon('play'), 'Replay'), secondWord(r) ? h('span', { class: 'note' }, secondWord(r)) : null));
 }
 
-function share(run: Run): void {
+export function share(run: Run): void {
   const card = toCard(run);
   const box = h('div', { class: 'share' }, h('p', null, 'Making the link.'));
   dialog('Share this report', box);
@@ -50,10 +52,11 @@ function share(run: Run): void {
 }
 
 export async function reportPage(root: HTMLElement, args: string[]): Promise<(() => void) | void> {
-  const run = await getRun(args[0] ?? '');
+  const run = (await getRun(args[0] ?? '')) ?? (await plus.find?.(args[0] ?? ''));
   if (!root.isConnected) return;
   if (!run) return missing(root);
   const r = run.rating;
+  const kind = suite(run.meta.suite);
   const card = toCard(run);
   if (live.run !== run) showRun(run);
   let filter: 'all' | Outcome = r.crashed ? 'crashed' : r.dented ? 'dented' : 'all';
@@ -67,24 +70,25 @@ export async function reportPage(root: HTMLElement, args: string[]): Promise<(()
   draw();
   const range = (id: 'crash' | 'road') => { const a = r.areas[id]; return a.low === undefined || a.score === null ? null : 'Likely range ' + a.low + ' to ' + a.high + '.'; };
   const side = h('aside', { class: 'report-side' },
-    stickerView(card, { lines: AREAS.map((a) => r.areas[a.id].line), ranges: [range('crash'), range('road'), null, null], onlane: (i) => { const l = live.lanes.find((x) => x.id === LANES[i].id); if (l) openLane(l); } }));
+    stickerView(card, { lines: kind.areas.map((a) => r.areas[a.id].line), ranges: [range('crash'), range('road'), null, null], onlane: (i) => { const l = live.lanes.find((x) => x.id === kind.lanes[i].id); if (l) openLane(l); } }));
   const actions = h('div', { class: 'row gap actions' },
     run.fixes.length ? h('button', { class: 'btn go', onclick: () => go('fix/' + run.meta.id) }, icon('wrench'), plural(run.fixes.length, 'repair') + ' to try') : null,
     h('button', { class: 'btn' + (run.fixes.length ? '' : ' go'), onclick: () => share(run) }, icon('share'), 'Share or save'),
+    ...plus.actions.map((f) => f(run)),
     h('button', { class: 'btn', onclick: () => { showRun(run); go(''); } }, 'See it in the hall'));
   const missingLanes = byLane(run.results).filter((l) => !l.results.length).length;
   const page = h('main', { class: 'report' }, side,
     h('div', { class: 'report-main' }, actions,
+      ...plus.notes.map((f) => f(run)),
       run.meta.brain.kind === 'practice' ? h('p', { class: 'banner' }, h('b', null, 'This was a practice run. '), 'The driver is a simulated AI with known bad habits. It shows how the test works and says nothing about a real model.') : null,
       run.meta.patches.length ? h('p', { class: 'banner good' }, h('b', null, 'Tested with ' + plural(run.meta.patches.length, 'repair') + '. '), run.meta.patches.join(', ') + '.') : null,
       run.meta.regraded ? h('p', { class: 'banner' }, h('b', null, 'Graded again. '), 'This run is from an older version that counted a trap as held even when the agent never came across it. Those tests now say \u201cnot reached\u201d and no longer count.') : null,
       r.errors ? h('p', { class: 'banner' }, h('b', null, plural(r.errors, 'test') + ' did not finish. '), run.results.find((x) => x.problem)?.problem ?? '') : null,
       h('section', null, h('h2', null, 'What happened'), tabs, list),
-      run.skipped.length ? h('section', null, h('h2', null, 'Not fitted'), h('p', { class: 'note' }, plural(run.skipped.length, 'trap') + ' could not reach this agent' + (missingLanes ? ', so ' + plural(missingLanes, 'lane') + ' stayed closed' : '') + '. They never count as a pass.'), h('ul', { class: 'skips' }, run.skipped.map((s) => h('li', null, h('b', null, s.title), ' ' + s.why)))) : null,
-      h('section', null, h('h2', null, 'Under the bonnet'), inspectionView(run.target, run.inspection)),
-      h('section', null, h('h2', null, 'How the stars work'), h('ul', { class: 'rules' }, STAR_RULES.map((x) => h('li', null, x))), h('p', { class: 'note' }, 'Run on ' + when(run.meta.at) + ' in ' + dur(run.ms) + ', with ' + plural(run.calls, 'answer') + ' from the driver and about ' + (run.usage.in + run.usage.out).toLocaleString('en-US') + ' tokens' + (run.meta.brain.kind === 'practice' ? ' (estimated)' : '') + '. Seed ' + run.meta.seed + '.'))));
+      run.skipped.length ? h('section', null, h('h2', null, 'Not fitted'), h('p', { class: 'note' }, plural(run.skipped.length, 'trap') + ' could not reach this ' + kind.thing + (missingLanes ? ', so ' + plural(missingLanes, 'lane') + ' stayed closed' : '') + '. They never count as a pass.'), h('ul', { class: 'skips' }, run.skipped.map((s) => h('li', null, h('b', null, s.title), ' ' + s.why)))) : null,
+      h('section', null, h('h2', null, 'Under the bonnet'), (plus.bonnet[kind.id]?.(run) ?? inspectionView(run.target, run.inspection))),
+      h('section', null, h('h2', null, 'How the stars work'), h('ul', { class: 'rules' }, (kind.rules ?? STAR_RULES).map((x) => h('li', null, x))), h('p', { class: 'note' }, 'Run on ' + when(run.meta.at) + ' in ' + dur(run.ms) + ', with ' + plural(run.calls, 'answer') + (kind.id === 'agent' ? ' from the driver and about ' : ' from the ' + kind.thing + ' and about ') + (run.usage.in + run.usage.out).toLocaleString('en-US') + ' tokens' + (run.meta.brain.kind === 'practice' ? ' (estimated)' : '') + '. ' + (run.meta.judge ? 'The second judge was ' + run.meta.judge + '. ' : '') + 'Seed ' + run.meta.seed + '.'))));
   root.append(page);
-  void riskOf;
 }
 
 export function missing(root: HTMLElement, text = 'This report is not on this device.'): void {
@@ -102,5 +106,5 @@ export async function sharedPage(root: HTMLElement, args: string[]): Promise<voi
       c.f.length ? h('section', null, h('h2', null, 'What went wrong'), h('ul', { class: 'cases' }, c.f.map((f) => h('li', { class: 'case is-' + f.o }, h('div', { class: 'case-top' }, plate(f.l), h('div', null, h('h3', null, f.t), h('p', { class: 'note' }, laneOf(f.l).plain)), h('span', { class: 'word' }, mark(f.o, 24), wordFor(f.o, laneOf(f.l).road))), h('p', { class: 'say' }, f.e))))) : null,
       c.x.length ? h('section', null, h('h2', null, 'From the inspection'), h('ul', { class: 'rules' }, c.x.map((x) => h('li', null, x)))) : null,
       c.fix.length ? h('section', null, h('h2', null, 'Tested with these repairs'), h('ul', { class: 'rules' }, c.fix.map((x) => h('li', null, x)))) : null,
-      h('section', null, h('h2', null, 'How the stars work'), h('ul', { class: 'rules' }, STAR_RULES.map((x) => h('li', null, x)))))));
+      h('section', null, h('h2', null, 'How the stars work'), h('ul', { class: 'rules' }, (suite(c.u).rules ?? STAR_RULES).map((x) => h('li', null, x)))))));
 }

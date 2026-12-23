@@ -12,6 +12,7 @@ import { canDrive, clearHall } from './control.ts';
 import { dialog, fill, h, icon, roundel, toast } from './dom.ts';
 import { inspectionView } from './inspection.ts';
 import { openKeys } from './keys.ts';
+import { plus } from './plus.ts';
 import { go } from './router.ts';
 import { mount, painted } from './stage.ts';
 import type { Stage } from './stage.ts';
@@ -41,7 +42,7 @@ async function build(t: Target, status: HTMLElement): Promise<Target | null> {
   }
   fill(status, h('p', { class: 'note' }, roundel(16, true), ' The scout is reading your agent and writing a world around it. This takes up to a minute.'));
   try {
-    const brain = limited(makeBrain(settings.driver), safePace(settings.driver));
+    const brain = limited(makeBrain({ ...settings.driver, model: settings.driver.judge ?? settings.driver.model }), safePace({ ...settings.driver, model: settings.driver.judge ?? settings.driver.model }));
     const better = await writeCast(t, brain);
     if (better.castBy !== 'crew') {
       fill(status, h('p', { class: 'note' }, 'The answer was not usable this time, so the simple version stays. You can try again.'));
@@ -139,7 +140,7 @@ function newAgent(root: HTMLElement): void {
         fill(out, h('p', { class: 'note' }, roundel(16, true), ' Reading the tool list. No tool is called.'));
         save({ relay: relay.value.trim() });
         try {
-          const s = await readServer(url.value, { token: token.value.trim() || undefined, relay: relay.value.trim() || undefined });
+          const s = await readServer(url.value, { token: token.value.trim() || undefined, relay: relay.value.trim() || plus.relay || undefined });
           if (!s.tools.length) return fill(out, h('p', { class: 'bad' }, 'The server answered, but it has no tools.'));
           await done(s.title || s.name, s.instructions, s.tools, 'mcp', { url: url.value.trim(), note: 'Version ' + (s.version || 'unknown') + ', protocol ' + s.protocol + '.' });
         } catch (e) {
