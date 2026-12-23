@@ -4,6 +4,22 @@ import type { Page } from './router.ts';
 
 type Bit = Node | string | null | false | undefined;
 
+/** Something else that can be tested from the first page, for example a live chatbot. */
+export interface Extra {
+  id: string;
+  name: string;
+  /** One line under the name. */
+  sub: string;
+  /** Where it is reached, for the third field of the bar. */
+  place: string;
+  /** false: something has to be done first, and "open" leads there. */
+  ready: boolean;
+  tests: (mode: 'quick' | 'full' | 'deep') => number;
+  note: (mode: 'quick' | 'full' | 'deep') => string;
+  start: (mode: 'quick' | 'full' | 'deep') => void;
+  open: () => void;
+}
+
 export interface Plus {
   /** Extra links in the header: address, word, and "end" for the last place. */
   nav: () => [string, string, 'end'?][];
@@ -23,8 +39,13 @@ export interface Plus {
   bonnet: Record<string, (run: Run) => HTMLElement>;
   /** What the repair page shows for other kinds of test. */
   repairs: Record<string, (run: Run) => HTMLElement>;
-  /** A line under the agent chips, and one under the start button. */
+  /** Lines under the bar on the first page. */
   setup: ((t: Target) => Bit)[];
+  /** More things to test, above the agents, and what adds one more. */
+  targets: () => Extra[];
+  add: [string, string] | null;
+  /** The first lines people read. */
+  hero: [string, string] | null;
   /** The body of the page "How it works", after the usual one. */
   method: (() => Bit)[];
   /** A relay for MCP servers that do not talk to browsers. */
@@ -44,4 +65,4 @@ export interface Plus {
   keyless: (() => Bit) | null;
 }
 
-export const plus: Plus = { nav: () => [], corner: null, actions: [], notes: [], saved: [], agents: [], find: null, bonnet: {}, repairs: {}, setup: [], method: [], relay: '', pages: {}, ready: [], repaint: () => {}, reload: () => {}, start: null, repair: null, keyless: null };
+export const plus: Plus = { nav: () => [], corner: null, actions: [], notes: [], saved: [], agents: [], find: null, bonnet: {}, repairs: {}, setup: [], targets: () => [], add: null, hero: null, method: [], relay: '', pages: {}, ready: [], repaint: () => {}, reload: () => {}, start: null, repair: null, keyless: null };

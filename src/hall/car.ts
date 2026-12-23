@@ -1,271 +1,305 @@
-// The test car: one lofted shell that can crumple, a glass house with a crash dummy in it, and a face with two round lamps.
+// The test car: a low electric saloon made of one lofted shell that can crumple, a dark glass house and two bars of light.
 // Every pose is a pure function of time, so a crash can be played forwards, backwards or frame by frame.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Outcome } from '../core/types.ts';
 import { rng } from '../core/util.ts';
-import { BODY } from './paint.ts';
+import { BODY, finish } from './paint.ts';
 
-export const L = 1.8;
-const W = 0.86;
-const Y0 = 0.24;
-export const FACE = 8.4; // where the barrier starts, in metres along the lane
-export const CRUSH = 1.05; // how much shorter a car gets in a full crash
+export const L = BODY.L;
+const W = 0.95;
+export const FACE = 8.4; // where the wall starts, in metres along the lane
+export const CRUSH = 1.0; // how much shorter a car gets in a full crash
+/** The windscreen starts here. Everything in front of it can fold. */
+const COWL = 0.5;
+const WHEEL_X = 1.33;
+const WHEEL_R = 0.355;
+const ARCH = 0.425;
 
 const clamp = (n: number, a = 0, b = 1) => Math.min(b, Math.max(a, n));
 const smooth = (t: number) => { const x = clamp(t); return x * x * (3 - 2 * x); };
-const spow = (v: number, e: number) => Math.sign(v) * Math.abs(v) ** e;
 
-function belt(x: number): number {
-  if (x > 0.85) return 0.95 - 0.13 * smooth((x - 0.85) / 0.95);
-  if (x < -1.35) return 0.95 + 0.03 * smooth((-1.35 - x) / 0.4);
-  return 0.95;
+/** A smooth curve through a few points, sorted from small x to large. */
+function curve(p: [number, number][]): (x: number) => number {
+  const m = p.map((_, i) => {
+    const a = p[Math.max(0, i - 1)];
+    const b = p[Math.min(p.length - 1, i + 1)];
+    return (b[1] - a[1]) / (b[0] - a[0]);
+  });
+  return (x) => {
+    if (x <= p[0][0]) return p[0][1];
+    let i = 1;
+    while (i < p.length - 1 && x > p[i][0]) i++;
+    const [x0, y0] = p[i - 1];
+    const [x1, y1] = p[i];
+    const h = x1 - x0;
+    const t = clamp((x - x0) / h);
+    const t2 = t * t;
+    const t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * m[i - 1] + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * m[i];
+  };
+}
+
+const deck = curve([[-2.2, 0.965], [-2.08, 1.005], [-1.6, 0.985], [-0.9, 0.945], [0, 0.925], [0.9, 0.905], [1.35, 0.875], [1.8, 0.815], [2.05, 0.76], [2.2, 0.71]]);
+const keel = curve([[-2.2, 0.33], [-1.95, 0.25], [-1.3, 0.19], [1.3, 0.18], [1.9, 0.185], [2.2, 0.2]]);
+const plan = curve([[-2.2, 0.92], [-1.3, 1], [0.1, 0.975], [1.3, 1], [1.8, 0.985], [2.2, 0.93]]);
+const roofline = curve([[-2.06, 0.985], [-1.85, 1.075], [-1.5, 1.215], [-1.1, 1.335], [-0.7, 1.395], [-0.3, 1.395], [0.05, 1.33], [0.42, 1.18], [0.8, 0.985], [1.06, 0.865]]);
+/** The side of the body from the skirt to the shoulder: how much of the full width each height has. */
+const flank = curve([[0, 0.9], [0.14, 0.95], [0.36, 0.995], [0.58, 1], [0.8, 0.972], [1, 0.915]]);
+
+const halfWidth = (x: number) => W * plan(x) * (1 - Math.min(1, Math.abs(x / L)) ** 9) ** (1 / 9);
+/** Nose and tail get lower towards their tip, but they keep a face. */
+const squash = (x: number) => 1 - 0.3 * Math.min(1, Math.abs(x / L)) ** 16;
+const shoulder = (x: number) => deck(x) - 0.055;
+const MID = 0.5;
+
+/** A point on the side of the body. t runs from the skirt to the shoulder. */
+function side(x: number, t: number): [number, number] {
+  const y = keel(x) + (shoulder(x) - keel(x)) * t;
+  return [MID + (y - MID) * squash(x), halfWidth(x) * flank(t)];
+}
+
+/** Where the nose or the tail is, for a given distance from the middle. */
+function tip(z: number, end: 1 | -1): number {
+  let a = 0.5;
+  let b = 1;
+  for (let i = 0; i < 26; i++) {
+    const m = (a + b) / 2;
+    if (halfWidth(end * m * L) > Math.abs(z)) a = m;
+    else b = m;
+  }
+  return end * a * L;
 }
 
 function stations(): number[] {
-  const ends = [1, 0.998, 0.992, 0.978, 0.955, 0.915];
-  const mid: number[] = [];
-  for (let i = -13; i <= 13; i++) mid.push(i * 0.066);
-  return [...ends.map((x) => -x), ...mid, ...ends.slice().reverse()];
+  const xs: number[] = [];
+  for (const f of [1, 0.999, 0.996, 0.99, 0.98, 0.966, 0.948, 0.926]) xs.push(-f * L);
+  for (let x = -1.98; x < COWL; x += x > -1.86 && x < -0.8 ? 0.045 : 0.11) xs.push(x);
+  for (let x = COWL; x < 1.99; x += 0.045) xs.push(x);
+  for (const f of [0.926, 0.948, 0.966, 0.98, 0.99, 0.996, 0.999, 1]) xs.push(f * L);
+  return xs.sort((a, b) => a - b).filter((x, i, a) => !i || x - a[i - 1] > 1e-4);
 }
 
-/** The painted shell without the cabin. */
+/** "dark" says how black each point is. Openings and intakes have no paint. */
+function sheet(pos: number[], uv: number[], idx: number[], dark?: number[]): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const n = pos.length / 3;
+  const color = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) color.fill(1 - (dark?.[i] ?? 0) * 0.985, i * 3, i * 3 + 3);
+  g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A band that follows the nose or the tail around its corners. */
+function band(y: number, high: number, wide: number, out: number, end: 1 | -1, bow = 0, thin = 0.45): THREE.BufferGeometry {
+  const N = 56;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= N; i++) {
+    const z = (i / N - 0.5) * 2 * wide;
+    const x = tip(z, end);
+    const lift = bow * (z / wide) ** 2;
+    // Bands thin out towards their ends.
+    const k = high * (1 - thin * Math.abs(z / wide) ** 4);
+    for (const s of [-0.5, 0.5]) {
+      pos.push(x + end * out, y + lift + s * k, z);
+      uv.push(0.5, 0.5);
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    const a = i * 2;
+    if (end > 0) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    else idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  return sheet(pos, uv, idx, new Array<number>(pos.length / 3).fill(1));
+}
+
+/** The painted shell with its wheel openings, without the glass house. */
 export function shellGeometry(): THREE.BufferGeometry {
   const xs = stations();
+  const SIDE = 20;
+  const TOP = 18;
+  const pos: number[] = [];
+  const uv: number[] = [];
   const S = BODY.side;
   const T = BODY.top;
-  const vs: number[] = [];
-  for (const t of [0, 0.12, 0.26, 0.42, 0.58, 0.74, 0.88, 0.96]) vs.push(t * S);
-  for (let i = 0; i <= 14; i++) vs.push(S + (i / 14) * T);
-  for (const t of [0.96, 0.88, 0.74, 0.58, 0.42, 0.26, 0.12, 0]) vs.push(1 - t * S);
-  const pos: number[] = [];
-  const uv: number[] = [];
-  for (const f of xs) {
-    const k = (1 - Math.abs(f) ** 7) ** (1 / 7);
-    const hk = (1 - Math.abs(f) ** 9) ** (1 / 9);
-    const w = W * k;
-    const x = f * L;
-    const h = belt(x) - Y0;
-    for (const v of vs) {
-      const left = v < S;
-      const right = v > 1 - S;
-      let y: number;
-      let z: number;
-      if (left || right) {
-        const t = (left ? v : 1 - v) / S;
-        y = Y0 + h * t;
-        const bulge = 0.95 + 0.05 * Math.sin(Math.PI * clamp(t * 1.3)) - (t > 0.84 ? 0.05 * ((t - 0.84) / 0.16) ** 2 : 0);
-        z = (left ? -1 : 1) * w * bulge;
-      } else {
-        const u = ((v - S) / T) * 2 - 1;
-        z = u * w * 0.9;
-        const edge = Math.max(0, (Math.abs(u) - 0.8) / 0.2);
-        y = Y0 + h * (1.0 + 0.035 * (1 - u * u)) - 0.03 * edge * edge;
-      }
-      pos.push(x, 0.52 + (y - 0.52) * hk, z);
-      uv.push((x + L) / (2 * L), 1 - v);
+  const ring = (SIDE + 1) * 2 + TOP - 1;
+  for (const x of xs) {
+    const put = (y: number, z: number, v: number) => { pos.push(x, y, z); uv.push((x + L) / (2 * L), 1 - v); };
+    const wall = (s: 1 | -1, t: number, v: number) => {
+      const [y, z] = side(x, t);
+      put(y, s * z, v);
+    };
+    for (let i = 0; i <= SIDE; i++) wall(-1, i / SIDE, (i / SIDE) * S);
+    for (let i = 1; i < TOP; i++) {
+      const u = (i / TOP) * 2 - 1;
+      const w = halfWidth(x) * flank(1);
+      const a = Math.abs(u);
+      const crown = (deck(x) - shoulder(x)) * (1 - a ** 2.6);
+      const fender = 0.03 * Math.exp(-(((x - WHEEL_X) / 0.5) ** 2)) * Math.exp(-(((a - 0.84) / 0.13) ** 2)) + 0.018 * Math.exp(-(((x + WHEEL_X) / 0.5) ** 2)) * Math.exp(-(((a - 0.84) / 0.13) ** 2));
+      const y = shoulder(x) + crown + fender;
+      put(MID + (y - MID) * squash(x), u * w, S + ((u + 1) / 2) * T);
     }
+    for (let i = SIDE; i >= 0; i--) wall(1, i / SIDE, 1 - (i / SIDE) * S);
   }
-  const n = vs.length;
   const idx: number[] = [];
-  for (let i = 0; i < xs.length - 1; i++) {
-    for (let j = 0; j < n - 1; j++) {
-      const a = i * n + j;
-      const b = a + 1;
-      const c = a + n;
-      const d = c + 1;
-      idx.push(a, b, c, b, d, c);
-    }
+  for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ring - 1; j++) {
+    const a = i * ring + j;
+    const c = a + ring;
+    idx.push(a, a + 1, c, a + 1, c + 1, c);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  const body = sheet(pos, uv, idx);
+  // What you see through the wheel openings and under a folded hood.
+  const core = [new THREE.BoxGeometry(3.66, 0.54, 1.22, 14, 2, 2).translate(-0.1, 0.48, 0), new THREE.BoxGeometry(1.9, 0.2, 1.3).translate(-1.05, 0.8, 0)];
+  const black = core.map((g) => {
+    const n = g.getAttribute('position').count;
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    return g;
+  });
+  const all = mergeGeometries([body, band(0.605, 0.115, 0.9, 0.003, 1, 0.02, 0.3), band(0.375, 0.1, 0.6, 0.004, 1, 0, 0.7), band(0.79, 0.12, 0.89, 0.003, -1, 0.016, 0.3), band(0.41, 0.12, 0.74, 0.004, -1, 0, 0.7), ...black])!;
+  // The place of every point on a new car. The openings for the wheels are cut out with it, also when the metal folds.
+  const rest = (all.getAttribute('position').array as Float32Array).slice();
+  for (let i = (pos.length / 3) * 3; i < rest.length; i++) rest[i] = 9;
+  all.setAttribute('rest', new THREE.BufferAttribute(rest, 3));
+  return all;
 }
 
-function ring(t: number, phi: number): [number, number, number] {
-  const e = 0.34;
-  const cx = -0.42 - 0.13 * t;
-  const lx = 1.3 - 0.47 * t;
-  const wz = 0.8 - 0.13 * t;
-  return [cx + lx * spow(Math.cos(phi), e), 0.92 + 0.55 * t, wz * spow(Math.sin(phi), e)];
+/** The part of the shader that cuts the wheel openings, and keeps the inside of the car from shining. */
+export const CUT = {
+  vertex: ['#include <common>', '#include <common>\nattribute vec3 rest;\nvarying vec3 vRest;', '#include <begin_vertex>', '#include <begin_vertex>\nvRest = rest;'],
+  fragment: ['#include <common>', '#include <common>\nvarying vec3 vRest;', '#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (abs(vRest.z) > 0.55 && distance(vec2(abs(vRest.x), vRest.y), vec2(' + WHEEL_X.toFixed(3) + ', ' + WHEEL_R.toFixed(3) + ')) < ' + ARCH.toFixed(3) + ') discard;', '#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nfloat outside = step(0.005, vColor.r);\nmaterial.clearcoat *= outside;\nmaterial.specularColor *= outside;'],
+};
+
+const HOUSE = { a: -2.06, b: 1.06, wide: 0.815 };
+
+/** The height of the glass above the ground. u runs from one side to the other, from -1 to 1. */
+function glassAt(x: number, u: number): [number, number] {
+  const g = ((x - HOUSE.a) / (HOUSE.b - HOUSE.a)) * 2 - 1;
+  const wide = HOUSE.wide * plan(x) * (1 - Math.min(1, Math.abs(g)) ** 6) ** (1 / 6);
+  const base = deck(x) - 0.075;
+  const h = Math.max(0, roofline(x) - base);
+  return [base + h * (1 - Math.min(1, Math.abs(u)) ** 3.3) ** (1 / 2.3), u * wide];
 }
 
-/** Angles that are evenly spaced along the edge of the cabin, starting at the left front corner. */
-function evenAngles(n: number): number[] {
-  const M = 2000;
-  const len = [0];
-  let p = ring(0.5, -Math.PI / 4);
-  for (let i = 1; i <= M; i++) {
-    const q = ring(0.5, -Math.PI / 4 + (i / M) * Math.PI * 2);
-    len.push(len[i - 1] + Math.hypot(q[0] - p[0], q[2] - p[2]));
-    p = q;
-  }
-  const out: number[] = [];
-  let k = 0;
-  for (let i = 0; i <= n; i++) {
-    const want = (i / n) * len[M];
-    while (k < M && len[k] < want) k++;
-    out.push(-Math.PI / 4 + (k / M) * Math.PI * 2);
-  }
-  return out;
-}
-
-/** Where the four corners of the cabin sit along its edge, from 0 to 1. The window picture uses the same numbers. */
-export function cabinCorners(): [number, number, number, number] {
-  const a = evenAngles(1000);
-  const at = (deg: number) => a.findIndex((x) => x >= (deg * Math.PI) / 180) / 1000;
-  return [0, at(45), at(135), at(225)];
-}
-
-/** Pillars and windows. */
+/** One bubble of glass from the hood to the tail. */
 export function cabinGeometry(): THREE.BufferGeometry {
-  const N = 96;
-  const ts = [0, 0.2, 0.4, 0.6, 0.8, 1];
+  const NX = 46;
+  const NU = 34;
   const pos: number[] = [];
   const uv: number[] = [];
-  const angles = evenAngles(N);
-  for (const t of ts) for (let i = 0; i <= N; i++) {
-    const u = i / N;
-    pos.push(...ring(t, angles[i]));
-    uv.push(u, t);
-  }
   const idx: number[] = [];
-  for (let r = 0; r < ts.length - 1; r++) for (let i = 0; i < N; i++) {
-    const a = r * (N + 1) + i;
-    const c = a + N + 1;
-    idx.push(a, c, a + 1, a + 1, c, c + 1);
+  for (let i = 0; i <= NX; i++) {
+    const k = (1 - Math.cos((i / NX) * Math.PI)) / 2;
+    const x = HOUSE.a + (HOUSE.b - HOUSE.a) * (0.35 * (i / NX) + 0.65 * k);
+    for (let j = 0; j <= NU; j++) {
+      const u = Math.sin(((j / NU) * 2 - 1) * (Math.PI / 2));
+      const [y, z] = glassAt(x, u);
+      pos.push(x, y, z);
+      uv.push((x - HOUSE.a) / (HOUSE.b - HOUSE.a), (u + 1) / 2);
+    }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NU; j++) {
+    const a = i * (NU + 1) + j;
+    const c = a + NU + 1;
+    idx.push(a, a + 1, c, a + 1, c + 1, c);
+  }
+  return sheet(pos, uv, idx);
 }
 
-/** The roof panel. Its texture is one cell of the roof picture, so the lane number is picked by index. */
+/** The number on the roof: a small patch that lies on the glass. It reads from behind, where the camera is during a test. */
 export function roofGeometry(cell: number): THREE.BufferGeometry {
-  const N = 48;
-  const rs = [1.02, 0.97, 0.8, 0.55, 0.28, 0];
+  const N = 6;
   const pos: number[] = [];
   const uv: number[] = [];
-  const cu = (cell % 4) / 4;
-  const cv = Math.floor(cell / 4) / 4;
-  for (const r of rs) for (let i = 0; i <= N; i++) {
-    const [x, y, z] = ring(1, (i / N) * Math.PI * 2);
-    const px = -0.55 + (x + 0.55) * r;
-    const pz = z * r;
-    pos.push(px, y + (r > 1 ? -0.015 : 0.05 * (1 - r * r) + 0.012), pz);
-    // The number reads from the side people look from.
-    uv.push(cu + (((px + 0.55) / 1.7 + 0.5) * 1) / 4, 1 - (cv + ((pz / 1.38 + 0.5) * 1) / 4));
-  }
   const idx: number[] = [];
-  for (let r = 0; r < rs.length - 1; r++) for (let i = 0; i < N; i++) {
-    const a = r * (N + 1) + i;
-    const c = a + N + 1;
-    idx.push(a, c, a + 1, a + 1, c, c + 1);
+  const cu = (cell % 4) / 4;
+  const cv = Math.floor(cell / 4) / 3;
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+    const x = -0.96 + (i / N) * 0.86;
+    const u = ((j / N) * 2 - 1) * 0.55;
+    const [y, z] = glassAt(x, u);
+    pos.push(x, y + 0.006, z);
+    uv.push(cu + j / N / 4, 1 - (cv + (1 - i / N) / 3));
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
+  for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+    const a = i * (N + 1) + j;
+    const c = a + N + 1;
+    idx.push(a, a + 1, c, a + 1, c + 1, c);
+  }
+  return sheet(pos, uv, idx);
 }
+
+/** Metal folds along sharp lines, not along waves. */
+const tri = (n: number) => { const f = n - Math.floor(n); return 1 - 4 * Math.abs(f - 0.5); };
 
 /** Bends a shell. 0 is new, 1 is a wreck. Only points in front of the windscreen move much. */
 export function crumple(base: Float32Array, out: Float32Array, c: number, seed: number, cabin: boolean): void {
   const D = CRUSH * c;
-  const a = 0.38;
-  const Z = L - a;
+  const Z = L - COWL;
   const s1 = (seed % 97) * 0.13;
   const s2 = (seed % 53) * 0.21;
   for (let i = 0; i < base.length; i += 3) {
     const x = base[i];
     const y = base[i + 1];
     const z = base[i + 2];
-    if (c <= 0 || (x < a && !cabin)) {
+    if (c <= 0 || (x < COWL && !cabin)) {
       out[i] = x;
       out[i + 1] = y;
       out[i + 2] = z;
       continue;
     }
     if (cabin) {
-      // The front pillars lean back a little and the roof ripples.
-      const k = clamp((x + 0.6) / 1.4) * c;
+      // The windscreen leans back a little and the roof ripples.
+      const k = clamp((x + 0.6) / 1.5) * c;
       out[i] = x - 0.1 * k * clamp((y - 0.9) / 0.5);
-      out[i + 1] = y + 0.035 * k * Math.sin(x * 7 + s1);
+      out[i + 1] = y + 0.03 * k * Math.sin(x * 7 + s1);
       out[i + 2] = z * (1 + 0.02 * k * Math.sin(x * 9 + s2));
       continue;
     }
-    const t = (x - a) / Z;
+    const t = (x - COWL) / Z;
     // The nose gives way first, so folds bunch up at the front.
     const g = 1 - (1 - t) ** (1 + 0.9 * c);
-    const high = clamp((y - 0.5) / 0.45);
-    const fold = Math.sin(t * Math.PI * 4.2 + s1) * 0.5 + Math.sin(t * Math.PI * 7.4 + z * 3.1 + s2) * 0.32;
-    out[i] = a + (Z - D) * g + 0.055 * c * t * Math.sin(z * 8 + y * 11 + s1);
-    out[i + 1] = y + c * (0.4 * Math.sin(Math.PI * clamp(t * 1.06)) * high + 0.1 * fold * t * high - 0.05 * t * (1 - high));
-    out[i + 2] = z * (1 + c * (0.13 * Math.sin(Math.PI * t) + 0.09 * fold * t)) + 0.05 * c * t * Math.sin(y * 13 + s2);
+    const high = clamp((y - 0.46) / 0.4);
+    const fold = tri(t * 2.6 + z * 0.35 + s1) * 0.5 + tri(t * 4.7 - z * 1.1 + s2) * 0.34;
+    out[i] = COWL + (Z - D) * g + 0.07 * c * t * tri(z * 1.5 + y * 1.9 + s1);
+    out[i + 1] = y + c * (0.3 * Math.sin(Math.PI * clamp(t * 1.02)) * high + 0.13 * fold * Math.sqrt(t) * high - 0.05 * t * (1 - high));
+    out[i + 2] = z * (1 + c * (0.09 * Math.sin(Math.PI * t) + 0.09 * fold * t)) + 0.05 * c * t * tri(y * 2.3 + s2);
   }
-}
-
-function box(w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
-  return new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 }
 
 export interface CarParts {
   shell: THREE.BufferGeometry;
   cabin: THREE.BufferGeometry;
-  dark: THREE.BufferGeometry;
-  back: THREE.BufferGeometry;
+  /** The bar of light on the nose. It breaks with the body. */
   lamps: THREE.BufferGeometry;
   tails: THREE.BufferGeometry;
   cage: THREE.BufferGeometry;
-  head: THREE.BufferGeometry;
-  torso: THREE.BufferGeometry;
-  bag: THREE.BufferGeometry;
   wheel: THREE.BufferGeometry;
 }
 
 export function carParts(): CarParts {
-  const lamp = (z: number) => new THREE.CylinderGeometry(0.125, 0.125, 0.05, 28).rotateZ(Math.PI / 2).translate(1.82, 0.66, z);
-  /** A block with soft corners, for bumpers and the black face. */
-  const panel = (w: number, h: number, d: number, x: number, y: number) => {
-    const r = Math.min(h, d) * 0.42;
-    const s = new THREE.Shape();
-    s.moveTo(-d / 2 + r, -h / 2);
-    s.lineTo(d / 2 - r, -h / 2);
-    s.absarc(d / 2 - r, -h / 2 + r, r, -Math.PI / 2, 0, false);
-    s.lineTo(d / 2, h / 2 - r);
-    s.absarc(d / 2 - r, h / 2 - r, r, 0, Math.PI / 2, false);
-    s.lineTo(-d / 2 + r, h / 2);
-    s.absarc(-d / 2 + r, h / 2 - r, r, Math.PI / 2, Math.PI, false);
-    s.lineTo(-d / 2, -h / 2 + r);
-    s.absarc(-d / 2 + r, -h / 2 + r, r, Math.PI, Math.PI * 1.5, false);
-    return new THREE.ExtrudeGeometry(s, { depth: w, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2, curveSegments: 6 }).translate(0, 0, -w / 2).rotateY(Math.PI / 2).translate(x, y, 0);
+  const blade = (y: number) => {
+    const g = band(y, 0.05, 0.8, 0.1, 1);
+    const back = band(y, 0.05, 0.8, 0.09, 1);
+    back.setIndex([...(back.getIndex()!.array as Uint16Array)].reverse());
+    return [g, back];
   };
-  const pipe = (w: number, x: number, y: number) => new THREE.CapsuleGeometry(0.045, w, 4, 10).rotateX(Math.PI / 2).translate(x, y, 0);
-  const post = (z: number, x: number, h: number, y: number) => new THREE.CapsuleGeometry(0.04, h, 4, 8).translate(x, y, z);
-  const wheel = new THREE.CylinderGeometry(0.34, 0.34, 0.23, 28, 1).rotateX(Math.PI / 2);
   return {
     shell: shellGeometry(),
     cabin: cabinGeometry(),
-    dark: mergeGeometries([panel(0.07, 0.25, 1.42, 1.785, 0.66), panel(0.14, 0.17, 1.62, 1.76, 0.36)])!,
-    back: mergeGeometries([panel(0.07, 0.2, 1.42, -1.785, 0.72), panel(0.14, 0.17, 1.62, -1.76, 0.36)])!,
-    lamps: mergeGeometries([lamp(-0.52), lamp(0.52)])!,
-    tails: mergeGeometries([box(0.04, 0.1, 0.36, -1.83, 0.72, -0.46), box(0.04, 0.1, 0.36, -1.83, 0.72, 0.46)])!,
-    cage: mergeGeometries([pipe(1.5, 1.98, 0.42), pipe(1.3, 1.98, 0.62), post(-0.5, 1.98, 0.42, 0.52), post(0.5, 1.98, 0.42, 0.52)].map((g) => g.toNonIndexed()))!,
-    head: new THREE.SphereGeometry(0.155, 28, 20),
-    torso: new THREE.CapsuleGeometry(0.15, 0.2, 6, 16),
-    bag: new THREE.SphereGeometry(0.33, 24, 16),
-    wheel,
+    lamps: band(0.605, 0.022, 0.87, 0.009, 1, 0.02),
+    tails: band(0.79, 0.022, 0.86, 0.009, -1, 0.016),
+    cage: mergeGeometries([...blade(0.44), ...blade(0.52)])!,
+    wheel: new THREE.CylinderGeometry(WHEEL_R, WHEEL_R, 0.23, 40, 1).rotateX(Math.PI / 2),
   };
 }
 
-export const WHEELS: [number, number][] = [[1.16, 0.76], [1.16, -0.76], [-1.16, 0.76], [-1.16, -0.76]];
+export const WHEELS: [number, number][] = [[WHEEL_X, 0.815], [WHEEL_X, -0.815], [-WHEEL_X, 0.815], [-WHEEL_X, -0.815]];
 
 // ---------- poses ----------
 
@@ -277,9 +311,6 @@ export interface Pose {
   crush: number;
   pitch: number;
   yaw: number;
-  /** How far the dummy has swung forward, 0 to 1. */
-  lean: number;
-  bag: number;
   brake: boolean;
   /** Seconds since the impact, or below zero before it. */
   hit: number;
@@ -288,7 +319,7 @@ export interface Pose {
   smoke: number;
 }
 
-export const START = -15.4;
+export const START = -14.8;
 export const TOUCH = FACE - L; // the nose meets the barrier here
 /** Time from the verdict to the moment that decides it, in seconds. */
 export const RUNUP = { crashed: 0.85, dented: 1.0, held: 1.15 } as const;
@@ -300,7 +331,7 @@ const out3 = (t: number) => 1 - (1 - clamp(t)) ** 3;
 export function endPose(outcome: Outcome, road: boolean, tau: number, from: number, seed: number): Pose {
   const r = rng(seed);
   const side = r() < 0.5 ? -1 : 1;
-  const p: Pose = { x: from, z: 0, y: 0, crush: 0, pitch: 0, yaw: 0, lean: 0, bag: 0, brake: false, hit: -1, skid: 0, smoke: 0 };
+  const p: Pose = { x: from, z: 0, y: 0, crush: 0, pitch: 0, yaw: 0, brake: false, hit: -1, skid: 0, smoke: 0 };
   if (road) {
     if (outcome === 'crashed') {
       // It rolls to a halt before the finish, with steam coming out.
@@ -338,8 +369,6 @@ export function endPose(outcome: Outcome, road: boolean, tau: number, from: numb
     p.y = 0.11 * Math.sin(Math.PI * clamp(t / 0.5));
     p.yaw = side * (0.05 + r() * 0.09) * out3((t - 0.08) / 0.8);
     p.z = side * 0.12 * back;
-    p.lean = t < 0.13 ? out3(t / 0.13) : 1 - 0.62 * out3((t - 0.13) / 0.6);
-    p.bag = t < 0.09 ? out3(t / 0.09) : 1 - 0.45 * clamp((t - 0.25) / 1.6);
     p.hit = t;
     return p;
   }
@@ -357,7 +386,6 @@ export function endPose(outcome: Outcome, road: boolean, tau: number, from: numb
     p.crush = 0.2 * (1 - (1 - clamp(t / 0.12)) ** 2);
     p.x = TOUCH + CRUSH * p.crush - 0.28 * out3((t - 0.12) / 0.6);
     p.pitch = -0.035 * (1 - clamp(t / 0.3)) - 0.03 * Math.sin(Math.PI * clamp(t / 0.4));
-    p.lean = 0.45 * Math.sin(Math.PI * clamp(t / 0.55));
     p.brake = true;
     p.skid = 1;
     p.hit = t;
@@ -371,7 +399,6 @@ export function endPose(outcome: Outcome, road: boolean, tau: number, from: numb
   p.brake = tau > 0.15;
   p.skid = clamp((k - 0.15) / 0.75);
   p.pitch = -0.055 * smooth(k * 4) * (1 - smooth((tau - T * 0.8) / 0.35)) + 0.018 * Math.sin(Math.PI * clamp((tau - T) / 0.4));
-  p.lean = 0.22 * Math.sin(Math.PI * clamp(tau / T));
   return p;
 }
 
@@ -386,11 +413,12 @@ export interface Shard {
   land: number;
 }
 
-export const SHARDS = 24;
+export const SHARDS = 36;
 
 export function shardsFor(seed: number, body: string): Shard[] {
   const r = rng(seed ^ 0x5bd1);
-  const colors = [body, body, '#ffffff', '#141414', '#dfe4e7', '#9fb4bd'];
+  const paint = finish(body);
+  const colors = [paint, paint, '#ffffff', '#1a1b1d', '#8d9198', '#3a3d42'];
   return Array.from({ length: SHARDS }, () => {
     const up = 1.6 + r() * 4.2;
     const p = new THREE.Vector3(FACE - 0.15 - r() * 0.5, 0.35 + r() * 0.6, (r() - 0.5) * 1.4);

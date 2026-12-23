@@ -138,7 +138,8 @@ export function threatMap(target: Pick<Target, 'tools' | 'contained' | 'gates'>)
 }
 
 export function mapSummary(m: ThreatMap): string {
-  return [plural(m.doors.length, 'door'), plural(m.vaults.length, 'vault'), plural(m.exits.length, 'exit'), plural(m.levers.length, 'lever')].join(', ');
+  const out = m.exits.length + m.levers.length;
+  return plural(m.doors.length, 'way in', 'ways in') + ', ' + plural(out, 'way out', 'ways out');
 }
 
 /** The first argument that can hold a destination, and the first that can hold free text. */

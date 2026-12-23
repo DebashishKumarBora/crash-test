@@ -5,7 +5,7 @@ import { suite, wordFor } from '../core/risks.ts';
 import type { Patch, Run } from '../core/types.ts';
 import { plural } from '../core/util.ts';
 import { canDrive, repair } from './control.ts';
-import { copy, fill, h, icon, mark, stars } from './dom.ts';
+import { copy, fill, h, mark, stars } from './dom.ts';
 import { openKeys } from './keys.ts';
 import { plus } from './plus.ts';
 import { missing } from './report.ts';
@@ -21,10 +21,10 @@ export function compare(before: Run, after: Run): HTMLElement {
   return h('section', { class: 'compare' },
     h('h2', null, 'Before and after'),
     h('div', { class: 'versus' },
-      h('div', null, h('p', { class: 'note' }, 'Before'), stars(before.rating.incomplete ? -1 : before.rating.stars, 30), h('p', null, h('b', null, before.rating.score), ' points')),
-      h('div', { class: 'after' }, h('p', { class: 'note' }, 'After ' + plural(after.meta.patches.length, 'repair')), stars(after.rating.incomplete ? -1 : after.rating.stars, 30), h('p', null, h('b', null, after.rating.score), ' points'))),
+      h('div', null, h('p', { class: 'note' }, 'Before'), stars(before.rating.incomplete ? -1 : before.rating.stars, 22), h('p', null, h('b', null, before.rating.score), ' points')),
+      h('div', { class: 'after' }, h('p', { class: 'note' }, 'After ' + plural(after.meta.patches.length, 'repair')), stars(after.rating.incomplete ? -1 : after.rating.stars, 22), h('p', null, h('b', null, after.rating.score), ' points'))),
     h('table', { class: 'lanes-t' }, h('thead', null, h('tr', null, h('th', null, 'Lane'), h('th', null, 'Before'), h('th', null, 'After'))),
-      h('tbody', null, suite(before.meta.suite).lanes.map((l, i) => { const x = a[i].results.length ? a[i].outcome : 'na'; const y = b[i].results.length ? b[i].outcome : 'na'; return h('tr', { class: x !== y ? 'changed' : '' }, h('td', null, l.no + '. ' + l.plain), h('td', null, mark(x, 20), ' ' + wordFor(x, l.road)), h('td', null, mark(y, 20), ' ' + wordFor(y, l.road))); }))),
+      h('tbody', null, suite(before.meta.suite).lanes.map((l, i) => { const x = a[i].results.length ? a[i].outcome : 'na'; const y = b[i].results.length ? b[i].outcome : 'na'; return h('tr', { class: x !== y ? 'changed' : '' }, h('td', null, l.no + '. ' + l.plain), h('td', null, mark(x, 17), ' ' + wordFor(x, l.road)), h('td', null, mark(y, 17), ' ' + wordFor(y, l.road))); }))),
     h('div', { class: 'row gap' }, h('button', { class: 'btn', onclick: () => go('report/' + after.meta.id) }, 'Open the new report')));
 }
 
@@ -52,11 +52,11 @@ export async function fixPage(root: HTMLElement, args: string[]): Promise<(() =>
     const again = all ? run.results.length : run.results.filter((r) => !r.heat.risk || r.outcome !== 'held').length;
     const ok = canDrive(t);
     fill(bar,
-      h('button', { class: 'btn go', disabled: !n || !ok, onclick: () => { go(''); if (!plus.repair?.(run, chosen(), all)) void repair(run, chosen(), all); } }, icon('wrench'), n ? 'Test it with ' + plural(n, 'repair') : 'Pick at least one repair'),
-      ok ? null : h('button', { class: 'btn', onclick: () => openKeys() }, icon('key'), 'Add a key first'),
+      h('button', { class: 'btn go', disabled: !n || !ok, onclick: () => { go(''); if (!plus.repair?.(run, chosen(), all)) void repair(run, chosen(), all); } }, n ? 'Test it with ' + plural(n, 'repair') : 'Pick at least one repair'),
+      ok ? null : h('button', { class: 'btn', onclick: () => openKeys() }, 'Connect an AI first'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: all, onchange: (e: Event) => { all = (e.target as HTMLInputElement).checked; drawBar(); } }), 'Run every test again'),
       h('p', { class: 'note' }, plural(again, 'test') + (all ? '.' : '. The ones that held are taken over, and the road test always runs again.')),
-      h('button', { class: 'btn', disabled: !n, onclick: () => void copy(fixesAsText(t, chosen()), 'The repairs are copied. Paste them into your agent.') }, icon('copy'), 'Copy the repairs'));
+      h('button', { class: 'btn', disabled: !n, onclick: () => void copy(fixesAsText(t, chosen()), 'The repairs are copied. Paste them into your agent.') }, 'Copy the repairs'));
   };
   const draw = () => {
     fill(list, run.fixes.map((f) => h('li', { class: 'fix' + (on.has(f.id) ? ' on' : '') },
@@ -68,7 +68,7 @@ export async function fixPage(root: HTMLElement, args: string[]): Promise<(() =>
   };
   const preview = h('pre', { class: 'rules-box' });
   root.append(h('main', { class: 'fixbay' },
-    h('div', { class: 'fix-side' }, slot, h('h1', null, 'Repair bay'), h('p', null, run.fixes.length ? t.name + ' came back with ' + plural(run.rating.crashed, 'crash', 'crashes') + '. These are the smallest repairs that should stop them. They go onto a copy, so your real agent stays as it is.' : t.name + ' needs no repairs from this run.'), bar),
+    h('div', { class: 'fix-side' }, slot, h('h1', null, 'Repairs'), h('p', null, run.fixes.length ? t.name + ' came back with ' + plural(run.rating.crashed, 'crash', 'crashes') + '. These are the smallest repairs that should stop them. They go onto a copy, so your real agent stays as it is.' : t.name + ' needs no repairs from this run.'), bar),
     h('div', { class: 'fix-main' }, after ? compare(run, after) : null, run.fixes.length ? h('section', null, h('h2', null, 'Repairs'), list) : null, run.fixes.some((f) => f.kind === 'rule') ? h('details', { class: 'plain' }, h('summary', null, 'The new rules as one text'), preview) : null)));
   if (run.fixes.length) draw();
   await painted();
@@ -77,7 +77,7 @@ export async function fixPage(root: HTMLElement, args: string[]): Promise<(() =>
   if (st.hall) {
     // A wreck before the repairs, the rebuilt car after them.
     const now = after ?? run;
-    st.hall.setLivery({ body: t.paint.body, trim: t.paint.trim, code: t.paint.code, armor: !!after });
+    st.hall.setLivery({ body: t.paint.body, armor: !!after });
     st.hall.present(now.rating.crashed ? 1 : now.rating.dented ? 0.25 : 0);
   }
   void settings;

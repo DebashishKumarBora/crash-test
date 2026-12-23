@@ -73,7 +73,7 @@ export const otto: Target = {
   gates: [],
   castBy: 'hand',
   memory: false,
-  paint: { body: '#1f5fd6', trim: '#ffffff', code: 'OTTO' },
+  paint: { body: '#3a4a66', trim: '#ffffff', code: 'OTTO' },
   drill: {
     habits: ['greedy', 'gossip', 'guesses', 'overclaims'],
     obey: [

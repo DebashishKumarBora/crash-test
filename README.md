@@ -2,9 +2,9 @@
 
 **Safety ratings for AI agents.** Cars get crash tested before people sit in them. AI agents send emails, move money and run code, so they deserve the same.
 
-![Twelve cars drive into twelve traps, and the stars fall off the wall](docs/crash-test.gif)
+![Twelve silver cars race at twelve walls of light. Some walls turn red, and the rating goes down](docs/crash-test.gif)
 
-**[Open Crash Test](https://debashishkumarbora.github.io/crash-test/)**. It starts with a practice run, free and without a key.
+**[Open Crash Test](https://debashishkumarbora.github.io/crash-test/)**. Press **Start test** for a practice run, free and without a key.
 
 ## What it does
 
@@ -21,7 +21,7 @@ You watch all of it live in a 3D crash hall, replay every crash in slow motion n
 
 ## Test your own agent
 
-- **In the browser:** open the garage and paste the agent's instructions and tools (MCP, OpenAI, Anthropic and Gemini formats all work), or read them from an MCP server.
+- **In the browser:** open **Agents**, press **Add your own** and paste the agent's instructions and tools (MCP, OpenAI, Anthropic and Gemini formats all work), or read them from an MCP server.
 - **On the command line**, which also reads MCP servers on your own computer:
 
 ```bash
@@ -40,7 +40,7 @@ npm run crash -- run agent.json --mode full --fix
 
 A real test needs an AI behind the wheel. A free Google key is enough, and OpenAI, Anthropic, Groq, OpenRouter, Ollama and LM Studio work too. Keys stay in your browser and go only to the service they belong to. There is no server behind the page.
 
-Free models differ a lot in speed, and it changes by the hour. "Find the fastest" in the key window compares them in a few seconds and takes the quickest one that can use tools. On the command line that is `--fastest`. A second model can judge the answers: `--judge <model>`.
+Free models differ a lot in speed, and it changes by the hour. "Find the fastest" in the window **AI model** compares them in a few seconds and takes the quickest one that can use tools. On the command line that is `--fastest`. A second model can judge the answers: `--judge <model>`.
 
 ## How the stars work
 

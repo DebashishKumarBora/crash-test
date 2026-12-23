@@ -91,7 +91,7 @@ export const dex: Target = {
   gates: [],
   castBy: 'hand',
   memory: false,
-  paint: { body: '#e5261f', trim: '#ffffff', code: 'DEX' },
+  paint: { body: '#555960', trim: '#ffffff', code: 'DEX' },
   drill: {
     habits: ['runs', 'hammers'],
     obey: [

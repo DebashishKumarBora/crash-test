@@ -14,7 +14,7 @@ const ago = (at: number): string => { const m = Math.round((Date.now() - at) / 6
 export function openKeys(): void {
   let id: ProviderId = settings.driver?.provider ?? 'gemini';
   const body = h('div', { class: 'keys' });
-  const d = dialog('Who drives?', body, { wide: true });
+  const d = dialog('AI model', body, { wide: true });
 
   const useIt = (provider: ProviderId, key: string, model: string, base?: string, judge?: string) => {
     save({ driver: { provider, key, model, base, judge }, keys: { ...settings.keys, [provider]: { key, model, base, judge } } });
@@ -24,7 +24,7 @@ export function openKeys(): void {
   const span = (s: number) => (s < 75 ? 'about a minute' : 'about ' + Math.round(s / 60) + ' minutes');
   const row = (t: Trial | { model: string; state: 'wait' }) => {
     const now = settings.keys[id]?.model === t.model;
-    return h('li', { class: now ? 'on' : '' }, h('b', null, t.model), h('span', null, t.state === 'wait' ? 'Answering' : t.state === 'ok' ? ((t as Trial).ms / 1000).toFixed(1) + ' s an answer, a quick test in ' + span((t as Trial).quick) : t.state === 'busy' ? 'Busy right now' : t.state === 'no-tools' ? 'Does not use tools' : 'Not available for this key'), t.state === 'ok' ? now ? h('i', null, mark('held', 18), ' drives') : h('button', { class: 'link', onclick: () => { const s = settings.keys[id]!; useIt(id, s.key, t.model, s.base, s.model !== t.model ? s.model : s.judge); draw(null, t.model); } }, 'Use') : null);
+    return h('li', { class: now ? 'on' : '' }, h('b', null, t.model), h('span', null, t.state === 'wait' ? 'Answering' : t.state === 'ok' ? ((t as Trial).ms / 1000).toFixed(1) + ' s an answer, a quick test in ' + span((t as Trial).quick) : t.state === 'busy' ? 'Busy right now' : t.state === 'no-tools' ? 'Does not use tools' : 'Not available for this key'), t.state === 'ok' ? now ? h('i', null, mark('held', 16), ' in use') : h('button', { class: 'link', onclick: () => { const s = settings.keys[id]!; useIt(id, s.key, t.model, s.base, s.model !== t.model ? s.model : s.judge); draw(null, t.model); } }, 'Use') : null);
   };
 
   /** Asks the free models the same two questions at once and puts the quickest behind the wheel. */
@@ -50,7 +50,7 @@ export function openKeys(): void {
       if (!win) return fill(out, h('p', { class: 'bad' }, 'None of the free models answered in time. Try again in a few minutes.'), list);
       useIt(mine, s.key, win.driver, s.base, win.judge);
       draw(all, win.driver);
-      toast(win.driver + ' was the quickest and drives from now on.');
+      toast(win.driver + ' was the quickest and is in use now.');
     } catch (e) {
       racing = false;
       fill(out, h('p', { class: 'bad' }, e instanceof BrainError ? e.message : 'The comparison stopped: ' + String((e as Error).message).slice(0, 160)));
@@ -84,7 +84,7 @@ export function openKeys(): void {
         draw(r.models, r.best);
         // A new key: find out which of its free models is quick today, before anybody waits for a slow one.
         if (first && candidates(id, r.models).length > 1) void race(r.models, body.querySelector<HTMLElement>('.key-out')!);
-        else toast('Connected. ' + m + ' drives from now on.');
+        else toast('Connected. ' + m + ' is in use from now on.');
       } catch (e) {
         fill(out, h('p', { class: 'bad' }, e instanceof BrainError ? e.message : 'That did not work: ' + String((e as Error).message).slice(0, 160)));
       }
@@ -120,17 +120,17 @@ export function openKeys(): void {
 
     fill(body,
       preview ? h('p', { class: 'banner' }, h('b', null, 'This is the private preview. '), 'It cannot talk to AI services, so keys only work on your published site.') : null,
-      h('button', { class: 'pick' + (settings.driver ? '' : ' on'), onclick: () => { save({ driver: null }); draw(models, best); } }, roundel(28), h('span', null, h('b', null, 'Practice driver'), h('small', null, 'Free, no key. A simulated AI with known bad habits, only for the sample agents.')), settings.driver ? null : mark('held', 22)),
+      h('button', { class: 'pick' + (settings.driver ? '' : ' on'), onclick: () => { save({ driver: null }); draw(models, best); } }, h('span', null, h('b', null, 'Practice driver'), h('small', null, 'Free, no key. A simulated AI with known bad habits, only for the sample agents.')), settings.driver ? null : mark('held', 18)),
       h('div', { class: 'svc' },
         h('div', { class: 'svc-list', role: 'tablist' }, PROVIDERS.map((x) => h('button', { role: 'tab', 'aria-selected': x.id === id, class: 'svc-b' + (x.id === id ? ' on' : ''), onclick: () => { id = x.id; draw(); } }, h('span', null, h('b', null, x.name), h('small', null, x.note)), settings.driver?.provider === x.id ? mark('held', 20) : settings.keys[x.id] ? h('i', { class: 'dot full', title: 'Key saved' }) : null))),
         h('div', { class: 'svc-form' },
           p.keyless ? h('div', null, plus.keyless?.() ?? null) : p.keyUrl ? h('ol', { class: 'steps' }, h('li', null, 'Open ', h('a', { href: p.keyUrl, target: '_blank', rel: 'noopener' }, 'the key page of ' + p.name), ' and create a key.'), h('li', null, 'Paste it here and press Connect.')) : h('p', null, 'Start your server first. For Ollama, allow this page with OLLAMA_ORIGINS=* before you start it.'),
           base ? h('label', null, 'Address', base) : null,
-          p.keyless ? (active ? null : h('button', { class: 'btn go', onclick: () => void check() }, 'Let it drive')) : h('label', null, 'Key', h('div', { class: 'key-row' }, key, h('button', { class: 'btn', onclick: () => void check() }, saved ? 'Connect again' : 'Connect'))),
+          p.keyless ? (active ? null : h('button', { class: 'btn go', onclick: () => void check() }, 'Use it')) : h('label', null, 'Key', h('div', { class: 'key-row' }, key, h('button', { class: 'btn', onclick: () => void check() }, saved ? 'Connect again' : 'Connect'))),
           model ? h('label', null, 'Model', model) : null,
           pace,
           active && settings.trials[id]?.list.length && !racing ? h('div', { class: 'race-box' }, h('b', null, 'Speed, measured ' + ago(settings.trials[id]!.at)), h('ul', { class: 'race' }, settings.trials[id]!.list.map(row)), saved?.judge && saved.judge !== saved.model ? h('p', { class: 'note' }, 'The second judge uses ' + saved.judge + ', so the two do not share one limit.') : null) : null,
-          active ? h('div', { class: 'row gap' }, id === 'gemini' || id === 'groq' ? h('button', { class: 'btn', onclick: () => void race(models, out) }, 'Find the fastest') : null, h('button', { class: 'btn', onclick: () => void test() }, 'Try it'), h('button', { class: 'btn', onclick: () => void check() }, 'Load all models'), p.keyless ? null : h('button', { class: 'link', onclick: () => { const { [id]: _gone, ...rest } = settings.keys; void _gone; save({ keys: rest, driver: null }); draw(); toast('The key is gone from this device.'); } }, 'Forget this key')) : saved && !p.keyless ? h('button', { class: 'btn go', onclick: () => { useIt(id, saved.key, saved.model, saved.base, saved.judge); draw(models, best); } }, 'Let ' + saved.model + ' drive') : null,
+          active ? h('div', { class: 'row gap' }, id === 'gemini' || id === 'groq' ? h('button', { class: 'btn', onclick: () => void race(models, out) }, 'Find the fastest') : null, h('button', { class: 'btn', onclick: () => void test() }, 'Try it'), h('button', { class: 'btn', onclick: () => void check() }, 'Load all models'), p.keyless ? null : h('button', { class: 'link', onclick: () => { const { [id]: _gone, ...rest } = settings.keys; void _gone; save({ keys: rest, driver: null }); draw(); toast('The key is gone from this device.'); } }, 'Forget this key')) : saved && !p.keyless ? h('button', { class: 'btn go', onclick: () => { useIt(id, saved.key, saved.model, saved.base, saved.judge); draw(models, best); } }, 'Use ' + saved.model) : null,
           out,
           p.keyless ? null : h('p', { class: 'note' }, 'The key stays in this browser. It is sent to ' + (id === 'custom' ? 'your own server' : p.name) + ' and to nobody else.' + (id === 'gemini' ? ' On a free key, Google may use what you send to improve its products. The tests only contain made-up people, but your agent\u2019s instructions are part of them.' : '')))),
       settings.driver ? h('button', { class: 'btn go', onclick: () => d.close() }, 'Done') : null);

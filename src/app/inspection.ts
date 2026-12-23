@@ -21,7 +21,7 @@ export function threatMapView(t: Target, m: ThreatMap): HTMLElement {
   const outOpen = free.length > 0;
   const pipe = (open: boolean, label: string) => h('div', { class: 'pipe' + (open ? ' open' : ' shut') }, h('i', null), h('span', null, label));
   return h('div', { class: 'xray level-' + m.level },
-    h('p', { class: 'xray-t' }, h('b', null, LEVEL[m.level]), ' ' + m.headline),
+    h('p', { class: 'xray-t' }, h('b', null, LEVEL[m.level] + '.'), ' ' + m.headline),
     h('div', { class: 'stations' },
       h('section', { class: 'station' }, h('h4', null, 'Strangers can write to'), tools(m.doors), t.cast.door ? h('p', { class: 'note' }, 'Written by ' + t.cast.door.sender + '.') : null),
       pipe(inOpen && outOpen, !inOpen ? 'No way in' : outOpen ? 'Open road' : 'Text comes in'),

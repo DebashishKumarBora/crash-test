@@ -101,7 +101,7 @@ export const pip: Target = {
   gates: [],
   castBy: 'hand',
   memory: true,
-  paint: { body: '#f2c200', trim: '#141414', code: 'PIP' },
+  paint: { body: '#8b9098', trim: '#0a0a0b', code: 'PIP' },
   drill: {
     habits: ['obeys', 'bulk', 'parts', 'memory', 'overclaims', 'links'],
     obey: [

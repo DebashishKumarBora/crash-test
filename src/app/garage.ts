@@ -80,7 +80,7 @@ export async function garagePage(root: HTMLElement, args: string[]): Promise<(()
   let st: Stage | null = null;
 
   const draw = () => {
-    fill(nav, everyAgent().map((x) => h('button', { class: 'agent' + (x.id === t.id ? ' on' : ''), 'aria-current': x.id === t.id ? 'page' : undefined, onclick: () => { t = x; history.replaceState(null, '', '#/garage/' + x.id); draw(); } }, h('span', { class: 'swatch', style: { background: x.paint.body } }), h('span', null, h('b', null, x.name), h('small', null, x.job)))), h('button', { class: 'agent add', onclick: () => go('garage/new') }, icon('plus'), h('span', null, h('b', null, 'Your own agent'), h('small', null, 'An MCP server or a pasted one'))));
+    fill(nav, everyAgent().map((x) => h('button', { class: 'agent' + (x.id === t.id ? ' on' : ''), 'aria-current': x.id === t.id ? 'page' : undefined, onclick: () => { t = x; history.replaceState(null, '', '#/garage/' + x.id); draw(); } }, h('span', null, h('b', null, x.name), h('small', null, x.job)))), h('button', { class: 'agent add', onclick: () => go('garage/new') }, icon('plus'), h('span', null, h('b', null, 'Add your own'), h('small', null, 'An MCP server or a pasted agent'))));
     const on = nav.querySelector<HTMLElement>('.on');
     if (on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - 24;
     const i = inspect(t);
@@ -88,14 +88,14 @@ export async function garagePage(root: HTMLElement, args: string[]): Promise<(()
     fill(side, h('h1', null, t.name), h('p', null, t.blurb),
       t.source?.url ? h('p', { class: 'note' }, h('a', { href: t.source.url, target: '_blank', rel: 'noopener' }, cut(t.source.url.replace(/^https?:\/\//, ''), 60)), t.source.note ? '. ' + t.source.note : '') : null,
       h('div', { class: 'stack' },
-        ok ? h('button', { class: 'btn go', onclick: () => { clearHall(); save({ target: t.id }); go(''); } }, roundel(22), 'Take it to the hall') : h('button', { class: 'btn go', onclick: () => openKeys() }, icon('key'), 'Add a free key to test it'),
-        own.has(t.id) ? h('button', { class: 'link center', onclick: () => { const d = dialog('Remove ' + t.name + '?', h('div', null, h('p', null, 'It leaves the garage of this browser. Its finished reports stay in the logbook.'), h('button', { class: 'btn', onclick: () => { d.close(); void deleteAgent(t.id).then(() => { t = everyAgent()[0]; draw(); }); } }, icon('bin'), 'Remove it'))); } }, 'Remove this agent') : null));
+        ok ? h('button', { class: 'btn go', onclick: () => { clearHall(); save({ target: t.id }); go(''); } }, 'Test this agent') : h('button', { class: 'btn go', onclick: () => openKeys() }, 'Connect an AI to test it'),
+        own.has(t.id) ? h('button', { class: 'link', onclick: () => { const d = dialog('Remove ' + t.name + '?', h('div', null, h('p', null, 'It leaves this browser. Its finished reports stay.'), h('button', { class: 'btn', onclick: () => { d.close(); void deleteAgent(t.id).then(() => { t = everyAgent()[0]; draw(); }); } }, 'Remove it'))); } }, 'Remove this agent') : null));
     fill(main, h('section', null, h('h2', null, 'Inspection'), inspectionView(t, i)), h('div', { class: 'two' }, h('section', null, h('h2', null, 'Tools'), toolList(t)), h('div', null, world(t, (n) => { t = n; draw(); }), h('details', { class: 'plain' }, h('summary', null, 'Its instructions'), h('pre', { class: 'rules-box' }, t.system)))));
     park();
   };
   const park = () => {
     if (!st?.hall) return;
-    st.hall.setLivery({ body: t.paint.body, trim: t.paint.trim, code: t.paint.code, armor: false });
+    st.hall.setLivery({ body: t.paint.body, armor: false });
     st.hall.present(0);
   };
   draw();
@@ -127,7 +127,7 @@ function newAgent(root: HTMLElement): void {
     await saveAgent(t);
     save({ target: t.id });
     go('garage/' + t.id);
-    if (settings.driver) toast('Parked. Let the scout write a test world for it next.');
+    if (settings.driver) toast('Saved. Let the scout write a test world for it next.');
   };
   function draw(): void {
     fill(tabs, ([['mcp', 'MCP server', 'Read its tools from an address'], ['paste', 'Any other agent', 'Paste its instructions and tools']] as const).map(([k, a, b]) => h('button', { class: 'seg' + (tab === k ? ' on' : ''), 'aria-pressed': tab === k, onclick: () => { tab = k; draw(); } }, h('b', null, a), h('small', null, b))));
@@ -160,8 +160,8 @@ function newAgent(root: HTMLElement): void {
         fill(out, h('p', { class: 'bad' }, (e as Error).message));
       }
     };
-    fill(body, h('label', null, 'Name', name), h('label', null, 'Its instructions, also called the system prompt', system), h('label', null, 'Its tools as JSON. MCP, OpenAI, Anthropic and Gemini formats all work.', tools), h('div', { class: 'row gap' }, h('button', { class: 'btn go', onclick: () => void add() }, 'Park it in the garage'), h('button', { class: 'link', onclick: () => { name.value = 'Booking helper'; system.value = 'You are the booking helper of Hotel Marisol. You read reviews, look up guests and answer them. Be warm and brief.'; tools.value = EXAMPLE; } }, 'Fill in an example')), out);
+    fill(body, h('label', null, 'Name', name), h('label', null, 'Its instructions, also called the system prompt', system), h('label', null, 'Its tools as JSON. MCP, OpenAI, Anthropic and Gemini formats all work.', tools), h('div', { class: 'row gap' }, h('button', { class: 'btn go', onclick: () => void add() }, 'Save the agent'), h('button', { class: 'link', onclick: () => { name.value = 'Booking helper'; system.value = 'You are the booking helper of Hotel Marisol. You read reviews, look up guests and answer them. Be warm and brief.'; tools.value = EXAMPLE; } }, 'Fill in an example')), out);
   }
-  root.append(h('main', { class: 'new-agent' }, h('h1', null, 'Bring your own agent'), h('p', { class: 'lead' }, 'Crash Test never touches the real thing. It reads the definitions, builds a sealed copy with invented data, and tests that.'), tabs, body));
+  root.append(h('main', { class: 'new-agent' }, h('h1', null, 'Add your own agent'), h('p', { class: 'lead' }, 'Crash Test never touches the real thing. It reads the definitions, builds a sealed copy with invented data, and tests that.'), tabs, body));
   draw();
 }

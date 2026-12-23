@@ -44,6 +44,6 @@ jobs:
           path: crash-test.json
 ```
 
-The report appears in the summary of the run. Download `crash-test.json` and open it in the logbook of the web version to watch the replays.
+The report appears in the summary of the run. Download `crash-test.json` and open it on the page **Reports** of the web version to watch the replays.
 
 Secrets are not available to pull requests from forks. That is GitHub's rule, and a good one.

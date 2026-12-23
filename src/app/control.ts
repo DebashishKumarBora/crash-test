@@ -93,14 +93,13 @@ function catchUp(): void {
   if (!hall || live.status === 'idle') return;
   hall.setLanes(suite(live.suite).lanes);
   const t = live.target;
-  if (t) hall.setLivery({ body: t.paint.body, trim: t.paint.trim, code: t.paint.code, armor: live.kind === 'fixed' });
+  if (t) hall.setLivery({ body: t.paint.body, armor: live.kind === 'fixed' });
   hall.prepare(live.lanes.filter((l) => l.mark !== 'na').map((l) => l.id));
   for (const l of live.lanes) {
     const seed = seedOf(l.id + (t?.id ?? ''));
     if (l.mark === 'run') hall.start(l.id, seed);
     else if (l.mark !== 'wait') hall.show(l.id, l.mark, seed);
   }
-  hall.setStars(live.run?.rating.incomplete ? 0 : live.stars, true);
 }
 
 let ctrl: AbortController | null = null;
@@ -174,12 +173,11 @@ export function begin(t: Target, kind: Live['kind'], armor: boolean, o: Opening 
   } satisfies Partial<Live>);
   if (o.mode) live.mode = o.mode;
   hall?.setLanes(suite(live.suite).lanes);
-  hall?.setLivery({ body: t.paint.body, trim: t.paint.trim, code: t.paint.code, armor });
+  hall?.setLivery({ body: t.paint.body, armor });
   if (hall && hall.mode !== 'hall') hall.setMode('hall');
   hall?.prepare(suite(live.suite).lanes.map((l) => l.id));
   // A repaired agent starts with its old stars and has to earn the others back.
   if (kind === 'fixed' && live.before) live.stars = live.before.rating.stars;
-  hall?.setStars(live.stars, kind === 'fixed');
   tell('all');
   if (settings.driver && !o.driver) void stayAwake(true);
   return { signal: ctrl.signal, id };
@@ -207,7 +205,6 @@ export function stageHand(t: Target, id: number): { on: (e: CrewEvent) => void; 
     const s = liveStars();
     if (s < live.stars) {
       live.stars = s;
-      hall?.setStars(s);
       play('star');
     }
     live.crew.Judge = { text: plural(live.done, 'verdict'), busy: live.done < live.total };
@@ -286,7 +283,6 @@ export function done(run: Run): void {
   live.status = 'done';
   live.stars = run.rating.incomplete ? 0 : run.rating.stars;
   live.wait = null;
-  hall?.setStars(live.stars);
   // A lane with several tests ends on its worst one, the same as in the list. Only cars that show something else change.
   for (const l of live.lanes) {
     const last = l.results[l.results.length - 1];
@@ -385,7 +381,6 @@ export function clearHall(): void {
   Object.assign(live, { status: 'idle', suite: 'agent', run: null, before: null, trap: null, error: '', wait: null, ticker: [], stars: 5, lanes: blankLanes(), crew: blankCrew() } satisfies Partial<Live>);
   hall?.setLanes(suite().lanes);
   hall?.prepare(suite().lanes.map((l) => l.id));
-  hall?.setStars(5, true);
   tell('all');
 }
 
@@ -403,8 +398,7 @@ export function showRun(run: Run): void {
   });
   live.crew = blankCrew();
   hall?.setLanes(suite(live.suite).lanes);
-  hall?.setLivery({ body: run.target.paint.body, trim: run.target.paint.trim, code: run.target.paint.code, armor: run.meta.mode === 'fixed' });
+  hall?.setLivery({ body: run.target.paint.body, armor: run.meta.mode === 'fixed' });
   for (const l of live.lanes) hall?.show(l.id, l.mark as Outcome, seedOf(l.id + run.meta.id));
-  hall?.setStars(run.rating.incomplete ? 0 : run.rating.stars, true);
   tell('all');
 }

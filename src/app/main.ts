@@ -14,18 +14,19 @@ import { go, page, routes, show } from './router.ts';
 import { unmount } from './stage.ts';
 import { loadAgents, onChange, settings } from './state.ts';
 
-const NAV: [string, string][] = [['', 'Hall'], ['garage', 'Garage'], ['log', 'Logbook'], ['method', 'How it works']];
+const NAV: [string, string][] = [['', 'Test'], ['garage', 'Agents'], ['log', 'Reports'], ['method', 'Guide']];
+const SIGN: Record<string, Parameters<typeof icon>[0]> = { garage: 'cube', log: 'list', method: 'help', bots: 'chat', owner: 'desk' };
 const HOME: Record<string, string> = { report: 'log', replay: 'log', fix: 'log', s: 'log' };
 
 const links = h('nav', { class: 'nav', 'aria-label': 'Main' });
 const key = h('button', { class: 'btn small keybtn', onclick: () => openKeys() });
 const paintKey = () => {
   const name = settings.driver ? settings.driver.model : PRACTICE_NAME;
-  key.setAttribute('aria-label', 'Driver: ' + name + '. Change it');
+  key.setAttribute('aria-label', 'AI model: ' + name + '. Change it');
   fill(key, icon('key'), h('span', null, name));
 };
 
-document.body.prepend(h('header', { class: 'top' }, h('a', { class: 'logo', href: '#/', 'aria-label': 'Crash Test, to the hall' }, roundel(30), h('span', null, 'Crash Test')), links, key, plus.corner?.() ?? null));
+document.body.prepend(h('header', { class: 'top' }, h('a', { class: 'logo', href: '#/', 'aria-label': 'Crash Test, to the start' }, roundel(24), h('span', null, 'Crash Test')), links, key, plus.corner?.() ?? null));
 paintKey();
 onChange(paintKey);
 
@@ -50,7 +51,7 @@ const draw = (name: string) => {
   now = name;
   const on = HOME[name] ?? name;
   document.body.dataset.page = name || 'hall';
-  fill(links, [...NAV.slice(0, 1), ...plus.nav().filter((x) => !x[2]), ...NAV.slice(1), ...plus.nav().filter((x) => x[2])].map(([k, w]) => h('a', { href: '#/' + k, class: on === k ? 'on' : '', 'aria-current': on === k ? 'page' : undefined }, w)));
+  fill(links, [...NAV.slice(0, 1), ...plus.nav().filter((x) => !x[2]), ...NAV.slice(1), ...plus.nav().filter((x) => x[2])].map(([k, w]) => h('a', { href: '#/' + k, class: on === k ? 'on' : '', 'aria-current': on === k ? 'page' : undefined }, SIGN[k] ? icon(SIGN[k], 21) : roundel(19), w)));
 };
 
 plus.repaint = () => {
@@ -73,7 +74,7 @@ watch(() => {
 
 void (async () => {
   try {
-    await Promise.all([document.fonts.load('900 40px Anybody'), document.fonts.load('600 20px "Sofia Sans Semi Condensed"')]);
+    await Promise.all([document.fonts.load('500 40px "TASA Orbiter"'), document.fonts.load('400 16px "TASA Orbiter"')]);
   } catch {
     // The page still works with the system's letters.
   }

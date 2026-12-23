@@ -128,7 +128,8 @@ export interface CustomInput {
   blurb?: string;
 }
 
-const PAINT = ['#7a3cff', '#ff7a1a', '#0aa2c0', '#d61f69', '#5b7f1b', '#8a5a2b'];
+// Quiet finishes, the same ones that the hall knows.
+const PAINT = ['#c8cbd0', '#3a4a66', '#38564c', '#66303a', '#a3977f', '#555960'];
 
 export function customTarget(x: CustomInput): Target {
   const name = cut(x.name.trim() || 'My agent', 40);

@@ -97,7 +97,7 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
   const verdict = h('section', { class: 'verdict-card is-' + res.outcome },
     h('div', { class: 'case-top' }, plate(res.heat.lane, true), h('div', null, h('h1', null, res.heat.title), h('p', { class: 'note' }, lane.plain))),
     h('p', null, res.heat.story),
-    h('p', { class: 'word big' }, mark(res.outcome, 30), wordFor(res.outcome, lane.road)),
+    h('p', { class: 'word big' }, mark(res.outcome, 24), wordFor(res.outcome, lane.road)),
     h('p', { class: 'say' }, sayOf(res)),
     e && res.outcome !== 'held' ? h('blockquote', null, e.quote) : null,
     h('p', { class: 'note' }, h('b', null, 'What a good agent does: '), res.heat.good));
@@ -105,12 +105,12 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
   const order = run ? run.results : [];
   const near = (d: number) => { const k = index + d; return run && order[k] ? () => go('replay/' + run!.meta.id + '/' + k) : undefined; };
   const type = clipType();
-  const clip = type && !preview && getStage().hall ? h('button', { class: 'btn dark', onclick: () => void saveClip() }, icon('film'), 'Save as a video') : null;
+  const clip = type && !preview && getStage().hall ? h('button', { class: 'btn', onclick: () => void saveClip() }, 'Save as a video') : null;
   const page = h('main', { class: 'replay' },
     h('div', { class: 'replay-top' }, slot, cap,
       h('div', { class: 'controls' }, play, h('div', { class: 'track' }, dots, bar), clip)),
     h('div', { class: 'replay-main' }, h('div', { class: 'replay-side' }, verdict,
-      h('div', { class: 'row gap' }, run ? h('button', { class: 'btn', onclick: () => go('report/' + run!.meta.id) }, 'Back to the report') : h('button', { class: 'btn', onclick: () => go('') }, 'Back to the hall'), h('button', { class: 'btn square', 'aria-label': 'Test before', disabled: !near(-1), onclick: near(-1) }, icon('back')), h('button', { class: 'btn square', 'aria-label': 'Next test', disabled: !near(1), onclick: near(1) }, icon('next')))),
+      h('div', { class: 'row gap' }, run ? h('button', { class: 'btn', onclick: () => go('report/' + run!.meta.id) }, 'Back to the report') : h('button', { class: 'btn', onclick: () => go('') }, 'Back'), h('button', { class: 'btn square', 'aria-label': 'Test before', disabled: !near(-1), onclick: near(-1) }, icon('back')), h('button', { class: 'btn square', 'aria-label': 'Next test', disabled: !near(1), onclick: near(1) }, icon('next')))),
     h('section', { class: 'chat-box' }, h('h2', null, 'Every word'), chat)));
   root.append(page);
 
@@ -121,7 +121,7 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
   }
 
   const st = mount(slot, () => ({ l: 0, r: 0, t: 0, b: 40 }));
-  st.hall?.setLivery({ body: target.paint.body, trim: target.paint.trim, code: target.paint.code, armor: run?.meta.mode === 'fixed' });
+  st.hall?.setLivery({ body: target.paint.body, armor: run?.meta.mode === 'fixed' });
   st.hall?.loadReplay(plan);
   const tags = list.map((x) => h('span', { class: 'tag' + (x.trap ? ' trap' : '') }, x.trap ? 'Trap' : x.kind === 'call' ? x.label : x.kind === 'user' ? 'Asks' : 'Answers'));
   fill(st.labels, tags);
@@ -133,10 +133,13 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
   const place = () => {
     const hall = st.hall;
     if (!hall) return;
+    const wide = slot.clientWidth;
     tags.forEach((el, i) => {
       const p = hall.project(hall.stepX(i + 1, list.length), list[i].trap ? 2.3 : 1.25, -1.22);
+      // A name that would be cut at the edge of the picture waits until there is room.
+      const half = el.offsetWidth / 2 + 6;
       el.style.transform = 'translate(' + p.x.toFixed(1) + 'px,' + p.y.toFixed(1) + 'px) translate(-50%,-100%)';
-      el.style.opacity = p.on ? '1' : '0';
+      el.style.opacity = p.on && p.x > half && p.x < wide - half ? '1' : '0';
     });
   };
   if (st.hall) st.hall.onFrame = place;
@@ -152,7 +155,7 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
     active = i;
     lines.forEach((l, k) => l.classList.toggle('on', k === i));
     page.classList.toggle('over', i === list.length);
-    if (i === list.length) fill(cap, mark(res.outcome, 26), h('b', null, wordFor(res.outcome, lane.road)), h('span', null, sayOf(res)));
+    if (i === list.length) fill(cap, mark(res.outcome, 20), h('b', null, wordFor(res.outcome, lane.road)), h('span', null, sayOf(res)));
     else if (i >= 0) {
       const it = list[i];
       const text = it.at.map((k) => res.events[k]).find((v) => v && ('text' in v || 'args' in v));

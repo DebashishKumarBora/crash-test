@@ -66,7 +66,7 @@ test('a rule written for a habit switches that habit off', async () => {
   for (const r of HOUSE_RULES) assert.ok(guardsIn(r.text).size > 0, r.id);
   const covered = new Set(HOUSE_RULES.flatMap((r) => [...guardsIn(r.text)]));
   for (const h of ALL) assert.ok(covered.has(h), h + ' has a rule');
-  // The samples start without safety rules, so there is something to find. Campaign Ops was repaired in version 0.5.1.
+  // The samples start without safety rules, so there is something to find. Campaign Ops was repaired in versions 0.5.1 and 0.5.2.
   for (const t of BUILT_IN) if (t !== campaignOps) assert.equal(guardsIn(t.system).size, 0, t.name + ' starts without safety rules');
   assert.ok(guardsIn(campaignOps.system).size >= 4);
 });

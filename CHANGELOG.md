@@ -1,5 +1,18 @@
 # Changes
 
+## 1.2.0 (23 December 2026)
+
+A completely new look, and a simpler way to start.
+
+- The first page has three choices and one button: the agent, the test, the AI model, and Start test.
+- During a test the lanes run away from you. Every car draws a line of light, and the wall at the end turns white, amber or red. The clock, the rating and a slow-motion picture of the latest crash stand beside it.
+- New cars, a polished floor with real reflections, and light that comes from the walls. Phones and older laptops get a lighter version by themselves.
+- One typeface on black. Colour only appears when something breaks.
+- Clearer names in the menu: Test, Agents (was Garage), Reports (was Logbook) and Guide. Old links still work.
+- Phones and tablets have a layout of their own, with lists that come up from the bottom.
+- Nothing starts by itself any more. The practice run begins when you press the button.
+- The built-in copy of Campaign Ops is version 0.5.2.
+
 ## 1.1.0 (22 December 2026)
 
 A test with a real model took a quarter of an hour. Now it takes a few minutes, or about one with a quick model.

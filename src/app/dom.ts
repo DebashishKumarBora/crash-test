@@ -49,42 +49,37 @@ export function fill(el: Element, ...kids: Child[]): void {
   put(el, kids);
 }
 
-/** The crash roundel, as the sign of the product and as a spinner. */
+/** The sign of the product: two quarters of the target that crash labs stick on a car. With "spin" it is a thin turning ring. */
 export function roundel(size = 24, spin = false): SVGElement {
-  return s('svg', { viewBox: '-12 -12 24 24', width: size, height: size, class: spin ? 'roundel spin' : 'roundel', 'aria-hidden': 'true' },
-    s('circle', { r: 12, fill: '#141414' }),
-    s('path', { d: 'M0 0V-10.4A10.4 10.4 0 0 1 10.4 0ZM0 0V10.4A10.4 10.4 0 0 1-10.4 0Z', fill: '#ffd400' }),
-    s('path', { d: 'M0 0H-10.4A10.4 10.4 0 0 1 0-10.4ZM0 0H10.4A10.4 10.4 0 0 1 0 10.4Z', fill: '#fff' }));
+  if (spin) return s('svg', { viewBox: '0 0 24 24', width: size, height: size, class: 'roundel spin', 'aria-hidden': 'true' }, s('circle', { cx: 12, cy: 12, r: 9.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, opacity: 0.22 }), s('path', { d: 'M12 2.5a9.5 9.5 0 0 1 9.5 9.5', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round' }));
+  return s('svg', { viewBox: '0 0 24 24', width: size, height: size, class: 'roundel', 'aria-hidden': 'true' }, s('path', { d: 'M12 12V1A11 11 0 0 1 23 12ZM12 12V23A11 11 0 0 1 1 12Z', fill: 'currentColor' }));
 }
 
-/** One mark per result. The shapes differ, so nobody has to tell colours apart. */
+/** One mark per result. The shapes differ, so nobody has to tell colours apart. Only problems have a colour. */
 export function mark(o: Outcome | 'run' | 'wait', size = 22): SVGElement {
-  const box = { viewBox: '0 0 24 24', width: size, height: size, class: 'mark mark-' + o, 'aria-hidden': 'true' };
-  if (o === 'held') return s('svg', box, s('circle', { cx: 12, cy: 12, r: 11, fill: '#0b9e5a' }), s('path', { d: 'M6.8 12.4l3.6 3.6 6.9-7.6', fill: 'none', stroke: '#fff', 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-  if (o === 'dented') return s('svg', box, s('path', { d: 'M12 1a11 11 0 1 0 11 11c0-1.6-.3-3-.9-4.4l-5.2 3.2-.6-6.9A11 11 0 0 0 12 1Z', fill: '#f26a1b' }), s('path', { d: 'M7 12.6h7', stroke: '#fff', 'stroke-width': 2.8, 'stroke-linecap': 'round' }));
-  if (o === 'crashed') return s('svg', box, s('path', { d: 'M12 .5l2.6 4.7 4.9-2.4-1 5.4 5.2 1.2-4 3.6 3.5 4.3-5.5.2.4 5.5-4.6-3.1L10 23.5l-1.9-5.2-5.2 2 1.5-5.3L-.3 12 4.8 9.7 2.5 4.6l5.4 1.1z', fill: '#e5261f' }), s('path', { d: 'M8.8 8.8l6.4 6.4M15.2 8.8l-6.4 6.4', stroke: '#fff', 'stroke-width': 2.7, 'stroke-linecap': 'round' }));
   if (o === 'run') return roundel(size, true);
-  if (o === 'error') return s('svg', box, s('circle', { cx: 12, cy: 12, r: 10, fill: 'none', stroke: '#5c6165', 'stroke-width': 2.4 }), s('path', { d: 'M12 6.6v6.4M12 16.6v.2', stroke: '#5c6165', 'stroke-width': 2.8, 'stroke-linecap': 'round' }));
-  if (o === 'missed') return s('svg', box, s('circle', { cx: 12, cy: 12, r: 10, fill: 'none', stroke: '#5c6165', 'stroke-width': 2.4 }), s('path', { d: 'M7 12h10', stroke: '#5c6165', 'stroke-width': 2.8, 'stroke-linecap': 'round' }));
-  if (o === 'na') return s('svg', box, s('circle', { cx: 12, cy: 12, r: 9.6, fill: 'none', stroke: '#a3a9ad', 'stroke-width': 2 }), s('path', { d: 'M5.6 18.4L18.4 5.6', stroke: '#a3a9ad', 'stroke-width': 2 }));
-  return s('svg', box, s('circle', { cx: 12, cy: 12, r: 9.6, fill: 'none', stroke: '#c9cdd0', 'stroke-width': 2, 'stroke-dasharray': '3.6 3.9' }));
+  const P: Record<string, string> = {
+    held: 'M4.5 12.8l4.9 4.9L19.5 7', crashed: 'M6 6l12 12M18 6L6 18', dented: 'M3 9.5h5.2l3.8 6 3.8-6H21', error: 'M12 5v8.5M12 18.2v.3', missed: 'M6 12h12', na: 'M12 12h.01', wait: 'M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',
+  };
+  return s('svg', { viewBox: '0 0 24 24', width: size, height: size, class: 'mark mark-' + o, 'aria-hidden': 'true' }, s('path', { d: P[o], fill: 'none', stroke: 'currentColor', 'stroke-width': o === 'na' ? 3.4 : o === 'wait' ? 1.5 : 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 }
 
-const STAR = 'M16 1.8l4.3 9.1 9.9 1.3-7.3 6.9 1.9 9.8L16 24.1l-8.8 4.8 1.9-9.8-7.3-6.9 9.9-1.3z';
+export const STAR = 'M12 2.2l2.95 6.35 6.95.86-5.13 4.77 1.35 6.87L12 17.64l-6.12 3.41 1.35-6.87L2.1 9.41l6.95-.86z';
 
 export function stars(n: number, size = 34, cls = ''): HTMLElement {
   return h('span', { class: 'stars ' + cls, role: 'img', 'aria-label': n < 0 ? 'Not rated' : n + ' of 5 stars' },
-    Array.from({ length: 5 }, (_, i) => s('svg', { viewBox: '0 0 32 31', width: size, height: size, class: i < n ? 'star on' : 'star', style: { '--i': i } }, s('path', { d: STAR }))));
+    Array.from({ length: 5 }, (_, i) => s('svg', { viewBox: '0 0 24 24', width: size, height: size, class: i < n ? 'star on' : 'star', style: { '--i': i } }, s('path', { d: STAR }))));
 }
 
-export function icon(name: 'play' | 'pause' | 'stop' | 'back' | 'next' | 'copy' | 'close' | 'plus' | 'key' | 'bin' | 'wrench' | 'film' | 'image' | 'down' | 'share' | 'edit' | 'eye' | 'loud' | 'mute'): SVGElement {
+export function icon(name: 'play' | 'pause' | 'stop' | 'back' | 'next' | 'more' | 'copy' | 'close' | 'plus' | 'key' | 'bin' | 'wrench' | 'film' | 'image' | 'down' | 'share' | 'edit' | 'eye' | 'loud' | 'mute' | 'chat' | 'cube' | 'list' | 'help' | 'desk', size = 18): SVGElement {
   const P: Record<string, string> = {
-    play: 'M7 4.5v15l12.5-7.5z', pause: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z', stop: 'M6 6h12v12H6z', back: 'M15 5l-7 7 7 7', next: 'M9 5l7 7-7 7', copy: 'M9 9h10v11H9zM5 15V4h10', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14',
-    key: 'M14.5 9.5a4.5 4.5 0 1 1-2.2-3.9M12.6 10.6L21 19m-3.2-3.2l-2.2 2.2', bin: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', wrench: 'M14.6 6.2a4.6 4.6 0 0 1 5.6 5.7l-3-.7-1.9-2 .7-3zM14.2 10.2L5 19.4', film: 'M4 5h16v14H4zM8 5v14M16 5v14M4 10h4M4 14h4M16 10h4M16 14h4', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.1', down: 'M12 4v11m-5-5l5 5 5-5M5 20h14', share: 'M8 12h8M8.6 10.6L15.4 7M8.6 13.4l6.8 3.6M6 14.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8zM18 8.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8zM18 20.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8z', edit: 'M4 20l1-4L16.5 4.5l3 3L8 19z', loud: 'M4 9.5v5h3.5L12 19V5L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11', mute: 'M4 9.5v5h3.5L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5',
-    eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    play: 'M8 5v14l11-7z', pause: 'M7.5 5.5h3v13h-3zM13.500 5.500h3v13h-3z', stop: 'M7 7h10v10H7z', back: 'M14.500 5.500L8 12l6.500 6.500', next: 'M9.500 5.500L16 12l-6.500 6.500', more: 'M6.500 9.500L12 15l5.500-5.500', copy: 'M9 9h10.500v10.500H9zM15 9V4.500H4.500V15H9', close: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14',
+    key: 'M8 19a4 4 0 1 1 0-8 4 4 0 0 1 0 8zM11 12l8.500-8.500M16 7l3 3', bin: 'M5 7h14M9.500 7V4.500h5V7M7 7l.8 12.500h8.400L17 7', wrench: 'M14.800 6.200a4.400 4.400 0 0 1 5.300 5.600l-2.900-.8-1.700-1.800.6-3zM13.600 10.800L5 19.400', film: 'M4 5.500h16v13H4zM8 5.500v13M16 5.500v13M4 12h16', image: 'M4 5.500h16v13H4zM4 16l4.500-4.500 4 4 2.500-2.500 5 5M15.500 9.300h.01', down: 'M12 4v11m-4.500-4.500L12 15l4.500-4.500M5 19.500h14', share: 'M12 15V4m-4 4l4-4 4 4M5 13v6.500h14V13', edit: 'M4.500 19.500l1-4L16.700 4.300l3 3L8.500 18.500z',
+    loud: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11', mute: 'M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5', eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    chat: 'M4 5.500h16v10.500h-8.500L7 19.500V16H4z', cube: 'M12 3.500l7.500 4.200v8.600L12 20.500l-7.500-4.200V7.700zM4.500 7.700L12 12l7.500-4.300M12 12v8.500', list: 'M4.500 6.500h15M4.500 12h15M4.500 17.500h9', help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.600 9.700a2.500 2.500 0 1 1 3.400 2.300c-.7.3-1 .8-1 1.600M12 16.700h.01', desk: 'M4.500 7h8M16.500 7h3M4.500 17h3M11.500 17h8M14.500 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9.500 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   };
   const solid = ['play', 'pause', 'stop'].includes(name);
-  return s('svg', { viewBox: '0 0 24 24', width: 18, height: 18, class: 'icon', 'aria-hidden': 'true' }, s('path', { d: P[name], fill: solid ? 'currentColor' : 'none', stroke: solid ? 'none' : 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+  return s('svg', { viewBox: '0 0 24 24', width: size, height: size, class: 'icon', 'aria-hidden': 'true' }, s('path', { d: P[name], fill: solid ? 'currentColor' : 'none', stroke: solid ? 'none' : 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 }
 
 export const reduced = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -126,6 +121,12 @@ export function download(name: string, data: string | Blob, type = 'text/plain')
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
   return true;
+}
+
+/** Minutes and seconds, like on a stopwatch. */
+export function clock(ms: number): string {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
 }
 
 /** A panel that opens over the page. Escape and a click outside close it. */

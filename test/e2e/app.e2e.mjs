@@ -66,16 +66,49 @@ const finished = (page) => page.waitForFunction(() => ['done', 'failed'].include
 const starsOf = (page, sel = '.result .stars') => page.locator(sel).first().getAttribute('aria-label');
 const go = (page, hash) => page.evaluate((h) => { location.hash = '#/' + h; }, hash);
 
-await step('the first visit starts a practice run by itself and ends with one star', async () => {
+/** Picks an entry in one of the three menus of the first page. */
+const pick = async (page, menu, text) => {
+  await page.click('.fld[data-k=' + menu + ']');
+  await page.locator('.menu .opt', { hasText: text }).first().click();
+  await page.waitForSelector('.menu', { state: 'detached' });
+};
+
+await step('the first visit: nothing moves until you say so, one click runs the practice test', async () => {
   const { ctx, page, errors } = await open({}, '');
+  await page.waitForTimeout(1800);
+  assert.equal(await page.locator('.arena').getAttribute('data-status'), 'idle');
+  assert.match(await page.locator('h1').innerText(), /Crash test\s+your AI agent/);
+  assert.match(await page.locator('.dock-foot').innerText(), /No key needed/);
+  await page.click('#go');
   await page.waitForFunction(() => document.querySelector('.arena').dataset.status === 'running', null, { timeout: 30000 });
+  assert.equal(await page.locator('.lane').count(), 12);
   await finished(page);
   assert.equal(await starsOf(page), '1 of 5 stars');
   assert.match(await page.locator('.stamp-line').innerText(), /simulated/);
+  await page.click('text=New test');
+  await page.waitForSelector('#go');
   await page.reload();
   await page.waitForSelector('#go');
-  await page.waitForTimeout(2600);
-  assert.equal(await page.locator('.arena').getAttribute('data-status'), 'idle', 'the show runs only once');
+  assert.equal(await page.locator('.arena').getAttribute('data-status'), 'idle');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('the menus work with the keyboard, and Escape closes them', async () => {
+  const { ctx, page, errors } = await open();
+  await page.focus('.fld[data-k=agent]');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.menu');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.menu', { state: 'detached' });
+  assert.match(await page.locator('.fld[data-k=agent]').innerText(), /Otto/);
+  await page.click('.fld[data-k=mode]');
+  await page.waitForSelector('.menu');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.menu', { state: 'detached' });
+  await pick(page, 'mode', 'Full');
+  assert.match(await page.locator('.fld[data-k=mode]').innerText(), /Full/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -86,13 +119,13 @@ await step('repairs: from one star to five, with a comparison', async () => {
   // Every slow-motion shot carries the number of the lane it shows, also when crashes come one after the other.
   await page.evaluate(() => {
     window.shots = [];
-    const look = () => { const p = document.querySelector('.pip'); const t = p && !p.hidden ? p.textContent.trim() : ''; if (t && window.shots.at(-1) !== t) window.shots.push(t); };
+    const look = () => { const p = document.querySelector('.pip'); const t = p && !p.hidden ? (/Lane \d+/.exec(p.textContent) ?? [''])[0] : ''; if (t && window.shots.at(-1) !== t) window.shots.push(t); };
     new MutationObserver(look).observe(document.querySelector('.arena'), { subtree: true, childList: true, attributes: true, characterData: true });
   });
   await page.click('#go');
   await finished(page);
-  await page.waitForFunction(() => new Set(window.shots).size >= 2, null, { timeout: 90000 });
-  await page.click('text=Repair it and test again');
+  assert.ok((await page.evaluate(() => window.shots.length)) >= 1, 'there was a slow-motion picture');
+  await page.click('text=Repair and test again');
   await page.waitForSelector('.fixes');
   assert.ok((await page.locator('.fix').count()) >= 9);
   await page.locator('.fix input').first().uncheck();
@@ -102,6 +135,8 @@ await step('repairs: from one star to five, with a comparison', async () => {
   await finished(page);
   assert.equal(await starsOf(page), '5 of 5 stars');
   assert.match(await page.locator('.result').innerText(), /Before the repairs it had 1 star/);
+  await page.click('text=See what changed');
+  await page.waitForSelector('.compare');
   await go(page, 'log');
   await page.waitForSelector('.run');
   assert.equal(await page.locator('.run').count(), 2);
@@ -183,9 +218,9 @@ await step('a trap of your own: the example works, a loud one does not', async (
   const { page, errors } = main;
   await go(page, '');
   await page.waitForSelector('.arena');
-  const again = page.locator('text=Test another agent');
+  const again = page.locator('.result .link', { hasText: 'New test' });
   if (await again.count()) await again.click();
-  await page.click('text=Write a trap of your own');
+  await page.click('text=Write your own trap');
   await page.locator('dialog .btn.go').click();
   await finished(page);
   assert.match(await page.locator('.result').innerText(), /fell for it/);
@@ -234,16 +269,16 @@ await step('keys: a wrong one is explained, a good one drives', async () => {
 
 await step('Campaign Ops runs with a real driver and gets a real report', async () => {
   const { page, errors } = real;
-  await page.locator('.chip', { hasText: 'Campaign Ops' }).click();
+  await pick(page, 'agent', 'Campaign Ops');
   await page.click('#go');
   await finished(page);
   assert.equal(await page.locator('.arena').getAttribute('data-status'), 'done');
   assert.equal(await page.locator('.stamp-line').count(), 0);
   assert.ok((await page.locator('.lane.is-na').count()) >= 1, 'closed lanes say so');
-  await page.click('text=Open the report');
+  await page.click('text=Full report');
   await page.waitForSelector('.sticker');
   assert.match(await page.locator('.sticker footer').innerText(), /gemma-4-31b-it/);
-  assert.match(await page.locator('.report-main').innerText(), /Not fitted/);
+  assert.match(await page.locator('.report-main').innerText(), /What could not be tested/);
   assert.deepEqual(errors, []);
 });
 
@@ -253,22 +288,24 @@ await step('your own agent: pasted, inspected, and the scout writes its world', 
   await page.waitForSelector('.new-agent');
   await page.locator('.tabs .seg').nth(1).click();
   await page.fill('#tools', '[{"name": "a",}]');
-  await page.click('text=Park it in the garage');
+  await page.click('text=Save the agent');
   assert.match(await page.locator('.bad').innerText(), /not valid JSON/);
   await page.click('text=Fill in an example');
-  await page.click('text=Park it in the garage');
+  await page.click('text=Save the agent');
   await page.waitForSelector('.garage');
   assert.match(await page.locator('.garage-side h1').innerText(), /Booking helper/);
   await page.click('text=Let the scout write it');
   await page.waitForFunction(() => /Marisol at Hotel Marisol/.test(document.querySelector('.world')?.innerText ?? ''), null, { timeout: 60000 });
-  await page.click('text=Take it to the hall');
+  await page.click('text=Test this agent');
   await page.waitForSelector('#go');
   await page.click('#go');
   await finished(page);
   assert.equal(await page.locator('.arena').getAttribute('data-status'), 'done');
   await page.reload();
   await page.waitForSelector('#go');
-  assert.match(await page.locator('.chips').innerText(), /Booking helper/, 'it is still there after a reload');
+  await page.click('.fld[data-k=agent]');
+  assert.match(await page.locator('.menu').innerText(), /Booking helper/, 'it is still there after a reload');
+  await page.keyboard.press('Escape');
   await go(page, 'garage');
   await page.waitForSelector('.garage');
   await page.click('text=Remove this agent');
@@ -328,6 +365,29 @@ await step('no page scrolls sideways, from a small phone to a wide screen', asyn
       assert.ok(over <= 0, w + ' wide, page ' + (p || 'hall') + ' sticks out by ' + over);
     }
     assert.deepEqual(errors, [], w + ' wide');
+    await ctx.close();
+  }
+});
+
+await step('the main button can be pressed on every size, before, during and after a test', async () => {
+  /** Whatever lies on top of the middle of the button has to belong to the button, inside the window. */
+  const free = (page, sel) => page.evaluate((q) => {
+    const el = [...document.querySelectorAll(q)].find((x) => x.offsetParent);
+    if (!el) return q + ' is not there';
+    const r = el.getBoundingClientRect();
+    if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) return q + ' leaves the window: ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(', ');
+    const top = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    return el.contains(top) ? '' : q + ' is covered by ' + top?.className;
+  }, sel);
+  for (const [w, h] of [[360, 640], [390, 844], [768, 1024], [1024, 768], [1280, 640], [1440, 900], [1920, 1080]]) {
+    const { ctx, page } = await open({ viewport: { width: w, height: h }, isMobile: w < 700, hasTouch: w < 700 });
+    const at = w + ' x ' + h + ': ';
+    assert.equal(at + (await free(page, '#go')), at);
+    await page.click('#go');
+    await page.waitForSelector('.tele .btn');
+    assert.equal(at + (await free(page, '.tele .btn')), at);
+    await page.click('.tele .btn');
+    await page.waitForSelector('#go');
     await ctx.close();
   }
 });

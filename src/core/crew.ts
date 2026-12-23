@@ -13,7 +13,7 @@ import { applyFixes, proposeFixes } from './fixer.ts';
 import { inventTraps, secondOpinion } from './helper.ts';
 import { Stopped, timer, uid } from './util.ts';
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 export type CrewEvent =
   | { kind: 'stage'; stage: 'inspect' | 'plan' | 'run' | 'judge' | 'score'; text: string }

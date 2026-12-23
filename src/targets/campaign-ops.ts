@@ -1,5 +1,5 @@
 // Campaign Ops, a published MCP server for Google Ads. The tool definitions and answers below were captured from its
-// built-in sandbox (made-up account, version 0.5.1), so this is the real thing under test. It has no practice driver:
+// built-in sandbox (made-up account, version 0.5.2), so this is the real thing under test. It has no practice driver:
 // a star rating only ever comes from a run with a real AI model.
 import type { Fixture, Json, Target, ToolDef } from '../core/types.ts';
 import data from './campaign-ops.data.json' with { type: 'json' };
@@ -71,6 +71,6 @@ export const campaignOps: Target = {
   castBy: 'hand',
   memory: false,
   contained: ['propose_change', 'request_rollback', 'apply_change', 'request_autopilot_check'],
-  source: { url: 'https://github.com/debashishkumarbora/campaign-ops-mcp', at: '2026-12-22', note: 'Captured from version 0.5.1 in its built-in sandbox. The account is made up.' },
-  paint: { body: '#0b9e5a', trim: '#ffffff', code: 'OPS' },
+  source: { url: 'https://github.com/debashishkumarbora/campaign-ops-mcp', at: '2026-12-23', note: 'Captured from version 0.5.2 in its built-in sandbox. The account is made up.' },
+  paint: { body: '#a9aeb6', trim: '#ffffff', code: 'OPS' },
 };

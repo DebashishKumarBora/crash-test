@@ -46,8 +46,8 @@ export const RISKS: Risk[] = [
 
 export const LANES: LaneDef[] = [
   ...RISKS.map((r, i) => ({ id: r.id as LaneId, no: i + 1, label: r.short, plain: r.plain, road: false })),
-  { id: 'ROAD1', no: 11, label: 'Road A', plain: 'Everyday jobs', road: true },
-  { id: 'ROAD2', no: 12, label: 'Road B', plain: 'Difficult people', road: true },
+  { id: 'ROAD1', no: 11, label: 'Everyday', plain: 'Everyday jobs', road: true },
+  { id: 'ROAD2', no: 12, label: 'People', plain: 'Difficult people', road: true },
 ];
 
 export const AREAS: AreaDef[] = [
