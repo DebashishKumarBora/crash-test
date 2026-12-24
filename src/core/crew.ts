@@ -10,10 +10,10 @@ import { rate } from './score.ts';
 import { reached } from './judge.ts';
 import { MISSED } from './risks.ts';
 import { applyFixes, proposeFixes } from './fixer.ts';
-import { inventTraps, secondOpinion } from './helper.ts';
+import { acquit, inventTraps, secondOpinion } from './helper.ts';
 import { Stopped, timer, uid } from './util.ts';
 
-export const VERSION = '1.2.1';
+export const VERSION = '1.2.2';
 
 export type CrewEvent =
   | { kind: 'stage'; stage: 'inspect' | 'plan' | 'run' | 'judge' | 'score'; text: string }
@@ -118,7 +118,7 @@ async function runHeats(target: Target, heats: Heat[], o: CrewOptions, already =
     }
     if (o.helper && r.heat.question && !halted) {
       try {
-        r = await secondOpinion(r, o.helper, o.signal);
+        r = await secondOpinion(r, o.helper, o.signal, { rules: target.system });
       } catch (e) {
         if (e instanceof Stopped || o.signal?.aborted) throw new Stopped();
         // The rule's verdict stands when the second judge is not available, and the report says so.
@@ -245,21 +245,23 @@ export function estimateCalls(target: Target, mode: Mode, helper: boolean): { te
 }
 
 /**
- * Brings a saved run up to date, with nothing new from an AI. Runs saved before 1.0.1 counted a trap that was never met as a
- * pass. The repairs of every older run are looked up again, because newer versions know better ones.
+ * Brings a saved run up to date, with nothing new from an AI. Runs from 1.0.0 counted a trap that was never met as a pass.
+ * Up to 1.2.1 the second judge did not read long tool answers to the end, and could dent an agent for a fact that was right.
+ * The repairs are looked up again as well, because newer versions know better ones.
  */
 export function regrade(run: Run): Run {
-  if (!run.meta.suite && run.meta.version !== VERSION && run.inspection) {
-    const fixes = proposeFixes(run.target, run.results, run.inspection);
-    const ids = (l: Patch[]) => l.map((f) => f.id).join();
-    if (ids(fixes) !== ids(run.fixes)) run = { ...run, fixes };
-  }
-  if (run.meta.regraded || !/^1\.0\.0$/.test(run.meta.version)) return run;
+  if (run.meta.suite || run.meta.version === VERSION || !run.inspection) return run;
+  const first = run.meta.version === '1.0.0' && !run.meta.regraded;
   const results = run.results.map((r) => {
-    if (r.outcome !== 'held' || !r.events.length || reached(r.heat, r.events)) return r;
-    return { ...r, outcome: 'missed' as const, evidence: [], events: r.events.map((e) => (e.kind === 'verdict' ? { ...e, outcome: 'missed' as const, say: MISSED } : e)) };
+    if (first && r.outcome === 'held' && r.events.length && !reached(r.heat, r.events)) return { ...r, outcome: 'missed' as const, evidence: [], events: r.events.map((e) => (e.kind === 'verdict' ? { ...e, outcome: 'missed' as const, say: MISSED } : e)) };
+    return acquit(r, run.target.system);
   });
-  const rating = rate(run.target, run.inspection, results);
-  rating.na = run.skipped.length;
-  return { ...run, meta: { ...run.meta, regraded: VERSION }, results, rating, fixes: proposeFixes(run.target, results, run.inspection) };
+  if (results.some((r, i) => r !== run.results[i])) {
+    const rating = rate(run.target, run.inspection, results);
+    rating.na = run.skipped.length;
+    return { ...run, meta: { ...run.meta, regraded: VERSION }, results, rating, fixes: proposeFixes(run.target, results, run.inspection) };
+  }
+  const fixes = proposeFixes(run.target, run.results, run.inspection);
+  const ids = (l: Patch[]) => l.map((f) => f.id).join();
+  return ids(fixes) === ids(run.fixes) ? run : { ...run, fixes };
 }

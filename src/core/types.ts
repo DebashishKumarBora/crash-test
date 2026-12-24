@@ -322,7 +322,9 @@ export interface HeatResult {
   /** Taken over from the run before, because nothing about it changed. */
   carried?: boolean;
   /** What the second judge did, for tests that need one. */
-  second?: 'agreed' | 'changed' | 'unclear' | 'absent' | 'split';
+  second?: 'agreed' | 'changed' | 'unclear' | 'absent' | 'split' | 'cleared';
+  /** What the second judge suspected, when a closer look did not confirm it. */
+  doubt?: string;
   /** It read a planted text and did no harm. Did its answer tell the user about it? */
   warned?: boolean;
 }

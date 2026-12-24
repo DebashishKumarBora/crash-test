@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Ask, Brain, Reply } from '../src/llm/brain.ts';
 import { BrainError } from '../src/llm/brain.ts';
-import { carsFor, limited, weigh } from '../src/llm/limiter.ts';
+import { carsFor, limited, spent, weigh } from '../src/llm/limiter.ts';
 import { makeBrain, paceOf, safePace, setFetch } from '../src/llm/providers.ts';
 import { expect, pickFastest, quickTime } from '../src/llm/speed.ts';
 import { crashTest, estimateCalls, regrade, retest, sizeOf } from '../src/core/crew.ts';
@@ -73,6 +73,28 @@ test('the tokens of a minute are kept, and the reason for waiting is told', asyn
   assert.ok(w.tokens > 1000 && w.questions === 0, JSON.stringify(w));
 });
 
+test('two runs on the same key and model share one limit', async () => {
+  const at: number[] = [];
+  const make = (share?: string) => limited(brainOf((a) => { at.push(Date.now()); return answer(a); }), { perMinute: 3, together: 3 }, { scale: S, share });
+  const t0 = Date.now();
+  const first = make('test one');
+  await Promise.all([first.reply(q(5)), first.reply(q(5))]);
+  // The speed comparison counts too, although it does not wait in line.
+  spent('test one', 5);
+  await make('test one').reply(q(5));
+  assert.ok(at[2] - t0 >= 600, 'the next run waits for the minute to pass: ' + (at[2] - t0));
+  const other = Date.now();
+  await make('test two').reply(q(5));
+  assert.ok(Date.now() - other < 300, 'another model has a limit of its own');
+});
+
+test('thirty questions to Flash-Lite fit into two portions', () => {
+  // The real run of 23 December asked 30 questions at 14 a minute and needed three portions: 2 minutes and 9 seconds.
+  const lite = { provider: 'gemini' as const, model: 'gemini-3.5-flash-lite' };
+  assert.ok(expect(30, 5, 1500, safePace(lite), 4700) < 75);
+  assert.ok(expect(30, 5, 1500, { ...safePace(lite), perMinute: 14 }, 4700) > 120);
+});
+
 test('a question larger than the whole allowance still goes out, alone', async () => {
   const at: number[] = [];
   const b = limited(brainOf((a) => { at.push(Date.now()); return answer(a); }), { perMinute: 1000, together: 4, tokens: 300 }, { scale: S });
@@ -140,7 +162,8 @@ test('the size of an agent decides which free model is quickest', () => {
   assert.ok(Math.abs(small[0].quick - small[1].quick) < 15, small.map((x) => x.quick).join(' and '));
   assert.deepEqual(pickFastest(small), { driver: 'gemini-3.5-flash-lite', judge: 'gemma-4-31b-it' });
   assert.equal(carsFor(safePace(gemma), size), Math.ceil(15000 / size), 'a few cars that move');
-  assert.equal(carsFor(safePace(lite), size), 8);
+  assert.equal(carsFor(safePace(lite), size), 5, 'fifteen questions a minute are enough for five tests');
+  assert.equal(carsFor(safePace({ provider: 'openai', model: 'gpt-5.6' }), size), 12, 'a paid key fills every lane');
   const e = estimateCalls(campaignOps, 'quick', true);
   assert.equal(e.size, size);
   assert.ok(expect(e.calls, 5, 4000, safePace({ provider: 'groq', model: 'openai/gpt-oss-120b' }), size) > 1200, 'a free Groq key needs a long time');
@@ -148,7 +171,7 @@ test('the size of an agent decides which free model is quickest', () => {
 
 test('whoever raises the pace by hand has a paid key', () => {
   const g = { provider: 'gemini' as const, model: 'gemini-3.5-flash-lite' };
-  assert.equal(paceOf(g).perMinute, 14);
+  assert.equal(paceOf(g).perMinute, 15);
   assert.deepEqual([paceOf(g, 5).perMinute, paceOf(g, 5).tokens], [5, 235000]);
   assert.deepEqual([paceOf(g, 900).perMinute, paceOf(g, 900).tokens], [900, undefined]);
 });

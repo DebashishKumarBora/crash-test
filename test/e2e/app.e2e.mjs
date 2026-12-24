@@ -360,7 +360,7 @@ await step('a slow free model: the app says why, and one click finds a faster on
   const { ctx, page, errors } = await open({}, '?quiet=1', mine);
   await fakeGoogle(ctx, []);
   const foot = page.locator('.dock-foot');
-  assert.match(await foot.innerText(), /Takes around [6-9] minutes\. For an agent this big, the free limit of this model is 3 questions a minute\./);
+  assert.match(await foot.innerText(), /Takes around (?:[6-9]|1[01]) minutes\. For an agent this big, the free limit of this model is 3 questions a minute\./);
   // The wall itself: Google refuses with its real words, and the app says what it waits for.
   let wall = 0;
   await ctx.route('https://generativelanguage.googleapis.com/**/gemma-4-31b-it:generateContent', (route) => {
@@ -369,7 +369,7 @@ await step('a slow free model: the app says why, and one click finds a faster on
     return route.fulfill(json({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'You exceeded your current quota, please check your plan and billing details.', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaMetric: 'generativelanguage.googleapis.com/generate_content_free_tier_input_token_count', quotaId: 'GenerateContentInputTokensPerModelPerMinute-FreeTier', quotaValue: '12000' }] }, { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '41s' }] } }, 429));
   });
   await page.click('#go');
-  await page.waitForFunction(() => /Waiting for the free limit of this model\. Next question in \d+ s\./.test(document.querySelector('#progress')?.innerText ?? ''), null, { timeout: 15000 });
+  await page.waitForFunction(() => /Waiting for the free limit of this model\. Next question in \d+ s\./.test(document.querySelector('#progress')?.innerText ?? ''), null, { timeout: 45000 });
   await page.waitForTimeout(2500);
   assert.ok(wall <= 4, 'nobody keeps knocking while the door is closed: ' + wall);
   await page.click('.tele .btn');
@@ -379,7 +379,7 @@ await step('a slow free model: the app says why, and one click finds a faster on
   await page.click('#faster');
   await page.waitForFunction(() => /gemini-3\.5-flash-lite/.test(document.querySelector('.race li.on')?.innerText ?? ''));
   assert.match(await page.locator('.race li.on').innerText(), /a quick test in about a minute/);
-  assert.match(await page.locator('.race').innerText(), /gemma-4-31b-it[\s\S]*about [6-9] minutes/);
+  assert.match(await page.locator('.race').innerText(), /gemma-4-31b-it[\s\S]*about (?:[6-9]|1[01]) minutes/);
   await page.locator('dialog .btn.go').last().click();
   assert.match(await foot.innerText(), /Takes around a minute, longer when the service is busy/);
   assert.equal(await page.locator('#faster').count(), 0);

@@ -59,13 +59,12 @@ const STAR = 'M8 1.2l2.1 4.3 4.7.7-3.4 3.3.8 4.7L8 12l-4.2 2.2.8-4.7L1.2 6.2l4.7
 /** A small badge for a README. It says what was tested, with which driver and when. */
 export function badgeSvg(run: Run): string {
   const r = run.rating;
-  const label = 'crash test';
-  const w1 = 78;
-  const w2 = 92;
-  const stars = Array.from({ length: 5 }, (_, i) => '<path transform="translate(' + (w1 + 6 + i * 16) + ' 2)" d="' + STAR + '" fill="' + (i < r.stars ? '#ffd400' : '#4a4a4a') + '"/>').join('');
+  const w = 170;
+  const on = (i: number) => !r.incomplete && i < r.stars;
+  const stars = Array.from({ length: 5 }, (_, i) => '<path transform="translate(' + (84 + i * 16) + ' 2)" d="' + STAR + '" fill="' + (on(i) ? '#fff' : '#4a4a50') + '"/>').join('');
   const title = run.meta.targetName + ': ' + (r.incomplete ? 'not rated' : r.stars + ' of 5 stars') + ' in Crash Test, ' + dayOf(run.meta.at) + ', driven by ' + run.meta.brain.label;
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + (w1 + w2) + '" height="20" role="img" aria-label="' + esc(title) + '"><title>' + esc(title) + '</title><rect width="' + (w1 + w2) + '" height="20" rx="3" fill="#141414"/><rect x="0" width="' + w1 + '" height="20" rx="3" fill="#2b2b2b"/><text x="9" y="14" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" fill="#fff">' + label + '</text>' + stars + '</svg>';
+  return '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="20" role="img" aria-label="' + esc(title) + '"><title>' + esc(title) + '</title><rect width="' + w + '" height="20" rx="3" fill="#000"/><rect x=".5" y=".5" width="' + (w - 1) + '" height="19" rx="2.5" fill="none" stroke="#3a3a40"/><text x="9" y="14" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" fill="#fff">crash test</text>' + stars + '</svg>';
 }
 
 // ---------- links ----------

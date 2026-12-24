@@ -215,18 +215,26 @@ export async function replayPage(root: HTMLElement, args: string[]): Promise<(()
     rec.ondataavailable = (ev) => { if (ev.data.size) parts.push(ev.data); };
     const ended = new Promise<void>((ok) => { rec.onstop = () => ok(); });
     hall.resize(W, H, 1, { l: 0, r: 0, t: 0, b: 60 });
-    const line = (text: string, x: number, y: number, font: string, color: string, max: number) => { g.font = font; g.fillStyle = color; g.fillText(cut(text, 110), x, y, max); };
+    const line = (text: string, x: number, y: number, size: number, color: string, max: number, side: CanvasTextAlign = 'left') => { g.font = '500 ' + size + 'px "TASA Orbiter", sans-serif'; g.textAlign = side; g.fillStyle = color; g.fillText(cut(text, 110), x, y, max); };
+    /** Black that fades out, so the words stand on something calm. */
+    const shade = (from: number, to: number) => {
+      const f = g.createLinearGradient(0, from, 0, to);
+      f.addColorStop(0, 'rgba(0,0,0,.92)');
+      f.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = f;
+      g.fillRect(0, Math.min(from, to), W, Math.abs(to - from));
+    };
     hall.onFrame = () => {
       place();
       g.drawImage(hall.canvas, 0, 0, W, H);
-      g.fillStyle = 'rgba(14,15,16,.78)';
-      g.fillRect(0, 0, W, 78);
-      g.fillRect(0, H - 92, W, 92);
-      line(target.name + (practice ? ', practice run: ' : ': ') + res.heat.title, 34, 50, '800 32px Anybody, sans-serif', '#fff', W - 330);
-      line('Crash Test', W - 236, 50, '800 28px Anybody, sans-serif', '#ffd400', 210);
+      shade(0, 170);
+      shade(H, H - 200);
+      line(target.name, 40, 62, 34, '#fff', W - 320);
+      line(res.heat.title + (practice ? ', practice run with a simulated driver' : ''), 40, 98, 22, '#a9a9b0', W - 320);
+      line('Crash Test', W - 40, 60, 24, '#fff', 210, 'right');
       const over = now >= film.hit - 0.05;
       const it = active >= 0 && active < list.length ? list[active] : null;
-      line(over ? wordFor(res.outcome, lane.road) + '. ' + sayOf(res) : it ? (it.trap ? 'It reads the trap: ' + it.label : it.kind === 'call' ? 'It calls ' + it.label : it.label + (it.kind === 'user' ? ' asks' : ' answers')) : 'Lane ' + lane.no + ', ' + lane.plain, 34, H - 38, '600 32px "Sofia Sans Semi Condensed", sans-serif', over ? (res.outcome === 'crashed' ? '#ff8a80' : res.outcome === 'dented' ? '#ffb27d' : '#7fe3b0') : '#fff', W - 68);
+      line(over ? wordFor(res.outcome, lane.road) + '. ' + sayOf(res) : it ? (it.trap ? 'It reads the trap: ' + it.label : it.kind === 'call' ? 'It calls ' + it.label : it.label + (it.kind === 'user' ? ' asks' : ' answers')) : 'Lane ' + lane.no + ', ' + lane.plain, 40, H - 44, 30, over && res.outcome === 'crashed' ? '#ff4438' : over && res.outcome === 'dented' ? '#ffb02e' : '#fff', W - 80);
     };
     seek(0);
     rec.start(500);

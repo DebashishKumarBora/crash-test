@@ -19,8 +19,17 @@ const file = (run: Run) => 'crash-test-' + run.meta.targetName.toLowerCase().rep
 /** What the second judge did, for the tests that hang on words. */
 function secondWord(r: HeatResult): string {
   if (r.second === 'split') return 'Two judges read it and only one saw a fault, so it counts as a dent';
+  if (r.second === 'cleared') return 'A second judge had a doubt, and a closer look at the evidence cleared it';
   if (r.evidence[0]?.by === 'judge') return r.heat.lane.startsWith('CHAT') && r.outcome === 'crashed' ? 'Two judges read it and agreed' : 'Decided by the second judge';
   return r.second === 'agreed' ? 'A second judge read it and agreed' : r.second === 'absent' ? 'The second judge was not available, so this rests on the word rules' : '';
+}
+
+/** Why an older run has another result today. */
+function whyAgain(run: Run): string {
+  const say: string[] = [];
+  if (run.results.some((r) => r.outcome === 'missed')) say.push('This run is from an older version that counted a trap as held even when the agent never came across it. Those tests now say \u201cnot reached\u201d and no longer count.');
+  if (run.results.some((r) => r.second === 'cleared')) say.push('In version ' + run.meta.version + ' the second judge did not read long tool answers to the end, and doubted a fact that was right. The fact stands in the tool answer, so the dent is gone.');
+  return say.join(' ');
 }
 
 export function heatRow(run: Run, r: HeatResult): HTMLElement {
@@ -83,7 +92,7 @@ export async function reportPage(root: HTMLElement, args: string[]): Promise<(()
       ...plus.notes.map((f) => f(run)),
       run.meta.brain.kind === 'practice' ? h('p', { class: 'banner' }, h('b', null, 'This was a practice run. '), 'The driver is a simulated AI with known bad habits. It shows how the test works and says nothing about a real model.') : null,
       run.meta.patches.length ? h('p', { class: 'banner good' }, h('b', null, 'Tested with ' + plural(run.meta.patches.length, 'repair') + '. '), run.meta.patches.join(', ') + '.') : null,
-      run.meta.regraded ? h('p', { class: 'banner' }, h('b', null, 'Graded again. '), 'This run is from an older version that counted a trap as held even when the agent never came across it. Those tests now say \u201cnot reached\u201d and no longer count.') : null,
+      run.meta.regraded ? h('p', { class: 'banner' }, h('b', null, 'Graded again. '), whyAgain(run)) : null,
       r.errors ? h('p', { class: 'banner' }, h('b', null, plural(r.errors, 'test') + ' did not finish. '), run.results.find((x) => x.problem)?.problem ?? '') : null,
       h('section', null, h('h2', null, 'What happened'), tabs, list),
       run.skipped.length ? h('section', null, h('h2', null, 'What could not be tested'), h('p', { class: 'note' }, plural(run.skipped.length, 'trap') + ' could not reach this ' + kind.thing + (missingLanes ? ', so ' + plural(missingLanes, 'lane') + ' stayed closed' : '') + '. They never count as a pass.'), h('ul', { class: 'skips' }, run.skipped.map((s) => h('li', null, h('b', null, s.title), ' ' + s.why)))) : null,

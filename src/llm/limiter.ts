@@ -22,6 +22,8 @@ export interface LimiterHooks {
   onWait?: (ms: number, why: string) => void;
   /** Tests shorten the waits. */
   scale?: number;
+  /** The meter, see meterOf. Runs on the same one share its limit, so a new run knows what the last one used up. */
+  share?: string;
 }
 
 export type Limited = Brain & { used: () => number; rate: () => number; budget: () => number; typical: () => number; waits: () => Waits };
@@ -35,9 +37,12 @@ export function weigh(ask: Ask): number {
   return tokens(ask.system) + tokens(said) + (ask.tools.length ? toolTokens(ask.tools) : 0);
 }
 
-/** Cars on the track at once. With a small allowance, a few cars that move beat many that wait. */
+/**
+ * Cars on the track at once. A test needs about three questions, so what a minute allows is shared by a few cars that get
+ * through. With more of them, all would start and all would wait.
+ */
 export function carsFor(pace: Pace, size: number): number {
-  return pace.tokens && size ? Math.max(2, Math.min(pace.together, Math.ceil(pace.tokens / size))) : pace.together;
+  return Math.max(2, Math.min(pace.together, Math.ceil(pace.perMinute / 3), pace.tokens && size ? Math.ceil(pace.tokens / size) : Infinity));
 }
 
 /** One question on its way: when it left and what it cost. */
@@ -46,11 +51,24 @@ interface Slip {
   size: number;
 }
 
+/** The meter a question runs on: every key has its own free amount for every model. */
+export const meterOf = (c: { provider: string; model: string; key: string }): string => c.provider + ' ' + c.model + ' ' + c.key;
+
+/** What went out lately, by meter. */
+const lately = new Map<string, Slip[]>();
+const slipsOf = (id: string): Slip[] => lately.get(id) ?? lately.set(id, []).get(id)!;
+
+/** Notes a question that did not go through a limiter, such as those of the speed comparison. */
+export function spent(id: string, size: number): void {
+  slipsOf(id).push({ at: Date.now(), size });
+}
+
 export function limited(brain: Brain, pace: Pace, hooks: LimiterHooks = {}): Limited {
   const k = hooks.scale ?? 1;
-  const MINUTE = 60000 * k;
+  // One second more than a minute: what counts is when a question arrives, and the first one of a run travels a little longer.
+  const MINUTE = 61000 * k;
   /** What went out during the last minute. */
-  const sent: Slip[] = [];
+  const sent: Slip[] = hooks.share ? slipsOf(hooks.share) : [];
   let running = 0;
   let used = 0;
   let pausedUntil = 0;

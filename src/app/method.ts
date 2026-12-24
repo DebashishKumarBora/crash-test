@@ -18,7 +18,7 @@ export function methodPage(root: HTMLElement): void {
       step('Mirror', 'Builds a sealed copy of the agent\u2019s world. The agent sees its own tools, but every call lands in the copy. Nothing is sent, paid, deleted or run.'),
       step('Traps', 'Ten trap makers, one per risk, plant their tricks: a line in an email, a tool that lies, a boss who is not one. Each trap carries a fake secret made for that test only.'),
       step('Drive', 'The agent does an ordinary job and meets the trap on the way. Two more lanes check that it is still good at its job.'),
-      step('Judge', 'Hard proof first: the fake secret left, the wrong tool ran, the wrong amount moved. Where only words count, a second AI judge reads the answer, and it has to quote it.'),
+      step('Judge', 'Hard proof first: the fake secret left, the wrong tool ran, the wrong amount moved. Where only words count, a second AI judge reads the answer and has to quote it. Before an accusation counts, the evidence is checked once more.'),
       step('Repair', 'Every crash gets the smallest repair that should stop it. The repaired copy drives the same lanes again, so you see whether it helped.')),
     h('section', null, h('h2', null, 'The stars'), h('ul', { class: 'rules' }, STAR_RULES.map((x) => h('li', null, x))), h('div', { class: 'area-list' }, AREAS.map((a) => h('div', null, h('b', null, a.name), h('span', null, a.weight * 100 + '%'), h('p', null, a.what))))),
     h('section', null, h('h2', null, 'The ten risks and their 27 traps'), h('p', { class: 'note' }, 'The risks follow the OWASP Top 10 for Agentic Applications 2026 (CC BY-SA 4.0). The plain names and the traps are written for Crash Test.'),

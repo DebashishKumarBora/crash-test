@@ -1,5 +1,16 @@
 # Changes
 
+## 1.2.2 (23 December 2026)
+
+A real test ended with a dent that was not one. The agent named the right campaign and the right cost per lead, and the second judge said it had made them up. The judge had only read the first 1,200 letters of the tool answer, and the number stood further down.
+
+- The second judge now reads tool answers to the end. Only very long ones are shortened: they keep every passage the agent took something from, and the gaps are marked. The judge also sees the agent's own instructions, because facts can come from there as well.
+- An accusation no longer counts on one look. When the judge says that a number was invented, the app looks the number up by itself. Any other accusation needs a second look at the evidence, and a judge who is not sure decides for the agent.
+- Reports from older versions that carry such a false dent are graded again when you open them, and say so.
+- Flash-Lite now uses its full free amount of 15 questions a minute. A test with 30 questions takes about one minute, before it was two. Five cars drive at once, so the first results are there after a few seconds.
+- A new run knows what the last run and the speed comparison used up in the same minute, so it does not run into the limit.
+- The badge for a README and the saved replay video have the new look as well.
+
 ## 1.2.1 (23 December 2026)
 
 A real test of an agent with many tools took 23 minutes. The free limit of the model was the reason, and the app did not know about it.

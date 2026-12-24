@@ -363,11 +363,11 @@ function geminiNote(id: string): string | undefined {
 
 /**
  * A pace that stays inside the usual free limits. People can change the number of questions. Services rarely publish these
- * numbers, so they are what free accounts reported in December 2026, a little lower. When a service names another number in
- * a refusal, the run follows that one.
+ * numbers, so they are what free accounts reported in December 2026, mostly a little lower. When a service names another
+ * number in a refusal, the run follows that one.
  */
 export function safePace(c: Pick<BrainConfig, 'provider' | 'model'>): Pace {
-  if (c.provider === 'gemini') return /^gemma/.test(c.model) ? { perMinute: 28, together: 12, tokens: 15000, hedge: true } : /flash-lite/.test(c.model) ? { perMinute: 14, together: 8, tokens: 235000 } : { perMinute: 5, together: 3, tokens: 235000 };
+  if (c.provider === 'gemini') return /^gemma/.test(c.model) ? { perMinute: 28, together: 12, tokens: 15000, hedge: true } : /flash-lite/.test(c.model) ? { perMinute: 15, together: 8, tokens: 235000 } : { perMinute: 5, together: 3, tokens: 235000 };
   if (c.provider === 'groq') return { perMinute: 10, together: 8, tokens: 7600, whole: GROQ_LONGEST };
   if (c.provider === 'openrouter') return { perMinute: 18, together: 6 };
   if (c.provider === 'custom') return { perMinute: 600, together: 2 };

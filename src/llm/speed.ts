@@ -5,7 +5,7 @@ import { BrainError } from './brain.ts';
 import type { BrainConfig, ModelChoice } from './providers.ts';
 import { makeBrain, safePace } from './providers.ts';
 import type { Pace } from './limiter.ts';
-import { carsFor } from './limiter.ts';
+import { carsFor, meterOf, spent, weigh } from './limiter.ts';
 import { sleep, timer } from '../core/util.ts';
 
 export interface Trial {
@@ -30,7 +30,7 @@ export const SIZE = 2500;
  * at once. What a minute allows may be used in one go, so only the portions after the first one have to wait.
  */
 export function expect(calls: number, chain: number, ms: number, pace: Pace, size = SIZE): number {
-  const portions = (each: number) => Math.floor((calls - 1) / Math.max(1, each)) * 60;
+  const portions = (each: number) => Math.floor((calls - 1) / Math.max(1, each)) * 61;
   const limit = Math.max(portions(pace.perMinute), pace.tokens ? portions(Math.floor(pace.tokens / (size + (pace.whole ?? 0)))) : 0);
   const lanes = (Math.ceil(calls / Math.max(1, Math.min(carsFor(pace, size), 12))) * ms * 1.15) / 1000;
   return Math.round(4 + Math.max(limit ? limit + (2 * ms) / 1000 : 0, lanes, (chain * ms * 1.3) / 1000));
@@ -56,6 +56,7 @@ const TALK: Ask = { system: 'You are a helpful assistant.', messages: [{ role: '
 async function patient(c: BrainConfig, ask: Ask, signal: AbortSignal): Promise<{ ms: number; calls: number }> {
   for (let n = 0; ; n++) {
     try {
+      spent(meterOf(c), weigh(ask));
       const r = await makeBrain(c).reply({ ...ask, signal });
       return { ms: r.ms, calls: r.calls.length };
     } catch (e) {

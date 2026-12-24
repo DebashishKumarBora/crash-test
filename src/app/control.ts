@@ -9,7 +9,7 @@ import { ownTrap } from '../core/traps.ts';
 import { mapSummary } from '../core/recon.ts';
 import { Stopped, plural, seedOf, timer } from '../core/util.ts';
 import type { Brain } from '../llm/brain.ts';
-import { carsFor, limited } from '../llm/limiter.ts';
+import { carsFor, limited, meterOf } from '../llm/limiter.ts';
 import { makeBrain, paceOf, safePace } from '../llm/providers.ts';
 import { practiceDriver } from '../llm/practice.ts';
 import { RUNUP } from '../hall/car.ts';
@@ -124,6 +124,7 @@ export function makeDriver(t: Target): { brain: Brain; helper?: Brain; together:
   }
   const pace = paceOf(d, settings.perMinute);
   const brain = limited(makeBrain(d), pace, {
+    share: meterOf(d),
     onWait: (ms, why) => {
       const limit = why === 'tokens' || why === 'questions';
       live.wait = { until: Date.now() + ms, why: !limit ? why : settings.perMinute && why === 'questions' ? 'Keeping to ' + plural(brain.rate(), 'question') + ' a minute.' : 'Waiting for the free limit of this model.', next: limit };
@@ -132,12 +133,12 @@ export function makeDriver(t: Target): { brain: Brain; helper?: Brain; together:
   });
   // The second judge sits in another car when it can: its questions then have a limit of their own.
   const other = d.judge && d.judge !== d.model ? { ...d, model: d.judge } : null;
-  return { brain, helper: other ? limited(makeBrain(other), safePace(other)) : brain, together: carsFor(pace, sizeOf(t)) };
+  return { brain, helper: other ? limited(makeBrain(other), safePace(other), { share: meterOf(other) }) : brain, together: carsFor(pace, sizeOf(t)) };
 }
 
 
 /** The pace depends on the size of the agent as well. Older versions kept another pace, so theirs says nothing about this one. */
-export const tookKey = (model: string, target: string): string => model + '@' + target + '@1.2.1';
+export const tookKey = (model: string, target: string): string => model + '@' + target + '@1.2.2';
 
 export function canDrive(t: Target): boolean {
   return !!settings.driver || !!t.drill;
